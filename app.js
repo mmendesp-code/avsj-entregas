@@ -420,13 +420,14 @@ async function telaImportar() {
     const grupos = new Map();
     for (const n of validas) { const k = n.viagem + "|" + (n.placa || "sem placa"); if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(n); }
     const [{ data: mots }, { data: ult }] = await Promise.all([
-      sb.from("pessoas").select("id,nome").eq("papel", "motorista").eq("ativo", true).order("nome"),
+      sb.from("pessoas").select("id,nome,placa").eq("papel", "motorista").eq("ativo", true).order("nome"),
       sb.from("cargas").select("placa,motorista_id,data").not("motorista_id", "is", null).order("data", { ascending: false }).limit(200)]);
     const gs = [...grupos.entries()].sort();
     $("#imp-prev").innerHTML = `${erros.length ? `<div class="cartao"><b>Fora da importação (${erros.length})</b><p class="pequeno">${erros.map(esc).join("<br>")}</p></div>` : ""}
-      ${gs.map(([k, l], i) => { const [viagem, placa] = k.split("|"); const padrao = ult?.find(c => c.placa === placa)?.motorista_id || "";
+      ${gs.map(([k, l], i) => { const [viagem, placa] = k.split("|"); const norm = x => (x || "").toUpperCase().replace(/[^A-Z0-9]/g, ""); const padrao = (mots || []).find(m => norm(m.placa) === norm(placa))?.id || ult?.find(c => c.placa === placa)?.motorista_id || "";
         return `<div class="cartao"><div class="fila"><div style="flex:2"><b>Viagem ${dataBR(viagem)} · ${esc(placa)}</b><div class="pequeno">${l.length} notas · ${new Set(l.map(n => n.destDoc)).size} clientes · ${brl(l.reduce((s, n) => s + n.valor, 0))} · ${[...new Set(l.map(n => n.cidade + "/" + n.uf))].map(esc).join(", ")}</div></div>
-        <select data-mot="${i}" aria-label="Motorista"><option value="">Escolha o motorista…</option>${(mots || []).map(m => `<option value="${m.id}" ${m.id === padrao ? "selected" : ""}>${esc(m.nome)}</option>`).join("")}</select></div></div>`; }).join("")}
+        <select data-mot="${i}" aria-label="Motorista"><option value="">${mots?.length ? "Escolha o motorista…" : "Nenhum motorista cadastrado"}</option><option value="-" ${padrao ? "" : (mots?.length ? "" : "selected")}>Definir depois</option>${(mots || []).map(m => `<option value="${m.id}" ${m.id === padrao ? "selected" : ""}>${esc(m.nome)}</option>`).join("")}</select></div></div>`; }).join("")}
+      ${gs.length && !mots?.length ? `<p class="pequeno">Nenhum motorista cadastrado ainda. Cadastre em <b>Pessoas</b> com a placa do caminhão (as notas trazem só a placa, não o nome do motorista) e o app passa a escolher sozinho. Pode importar agora e definir o motorista depois.</p>` : ""}
       ${gs.length ? `<p class="erro" id="imp-msg"></p><button class="bt" id="imp-ok">Importar ${validas.length} notas</button>` : `<p class="vazio">Nenhuma nota válida.</p>`}`;
     $("#imp-ok")?.addEventListener("click", async ev => {
       const btn = ev.target;
@@ -452,9 +453,9 @@ async function importarGrupos(gs, motoristas) {
     // carga
     let { data: carga } = await sb.from("cargas").select("id").eq("data", viagem).eq("placa", placa === "sem placa" ? "" : placa).maybeSingle();
     if (!carga) {
-      const r = await sb.from("cargas").insert({ data: viagem, placa: placa === "sem placa" ? "" : placa, motorista_id: motoristas[i], ufs: [...new Set(notas.map(n => n.uf))], regiao: [...new Set(notas.map(n => n.cidade))].join(", "), origem: "xml", criado_por: eu.id }).select("id").single();
+      const r = await sb.from("cargas").insert({ data: viagem, placa: placa === "sem placa" ? "" : placa, motorista_id: motoristas[i] === "-" ? null : motoristas[i], ufs: [...new Set(notas.map(n => n.uf))], regiao: [...new Set(notas.map(n => n.cidade))].join(", "), origem: "xml", criado_por: eu.id }).select("id").single();
       if (r.error) throw r.error; carga = r.data;
-    } else await sb.from("cargas").update({ motorista_id: motoristas[i] }).eq("id", carga.id);
+    } else if (motoristas[i] !== "-") await sb.from("cargas").update({ motorista_id: motoristas[i] }).eq("id", carga.id);
     // ordem inicial: por bairro e nome
     const ordenadas = [...notas].sort((a, b) => (a.bairro + a.nome).localeCompare(b.bairro + b.nome));
     const ordemCli = new Map(); ordenadas.forEach(n => { if (!ordemCli.has(n.destDoc)) ordemCli.set(n.destDoc, (ordemCli.size + 1) * 10); });
@@ -477,7 +478,7 @@ async function telaPessoas() {
   tela.innerHTML = `<h1>Pessoas</h1><p class="sub">Quem usa o app. A pessoa entra com o e-mail cadastrado aqui ("Primeiro acesso" na tela de entrada).</p>
     <button class="bt" id="pp-novo">Cadastrar pessoa</button>
     <div class="scroll"><table><thead><tr><th>Nome</th><th>Papel</th><th class="esconde-cel">E-mail</th><th>Empresas</th><th>Avisos</th><th></th></tr></thead><tbody>
-    ${(ps || []).map((p, i) => `<tr><td>${esc(p.nome)}${p.nome_k2 ? `<div class="pequeno">na nota: ${esc(p.nome_k2)}</div>` : ""}${p.ativo ? "" : ` <span class="pequeno">(inativo)</span>`}</td><td>${NOME_PAPEL[p.papel]}</td><td class="esconde-cel">${esc(p.email || "")}${p.auth_user_id ? "" : `<div class="pequeno">ainda não entrou</div>`}</td><td>${esc(empDe(p.id))}</td><td>${p.recebe_avisos ? "Sim" : "Não"}</td><td><button class="link" data-ed="${i}">editar</button></td></tr>`).join("")}
+    ${(ps || []).map((p, i) => `<tr><td>${esc(p.nome)}${p.nome_k2 ? `<div class="pequeno">na nota: ${esc(p.nome_k2)}</div>` : ""}${p.placa ? `<div class="pequeno">placa ${esc(p.placa)}</div>` : ""}${p.ativo ? "" : ` <span class="pequeno">(inativo)</span>`}</td><td>${NOME_PAPEL[p.papel]}</td><td class="esconde-cel">${esc(p.email || "")}${p.auth_user_id ? "" : `<div class="pequeno">ainda não entrou</div>`}</td><td>${esc(empDe(p.id))}</td><td>${p.recebe_avisos ? "Sim" : "Não"}</td><td><button class="link" data-ed="${i}">editar</button></td></tr>`).join("")}
     </tbody></table></div>`;
   $("#pp-novo").addEventListener("click", () => formPessoa(null, []));
   tela.querySelectorAll("[data-ed]").forEach(b => b.addEventListener("click", () => { const p = ps[Number(b.dataset.ed)]; formPessoa(p, (pe || []).filter(x => x.pessoa_id === p.id).map(x => x.empresa_id)); }));
@@ -489,6 +490,7 @@ function formPessoa(p, emps) {
     <label for="fp-email">E-mail de acesso</label><input id="fp-email" type="email" required value="${esc(p.email || "")}">
     <label for="fp-papel">Papel</label><select id="fp-papel">${Object.entries(NOME_PAPEL).map(([k, v]) => `<option value="${k}" ${p.papel === k ? "selected" : ""}>${v}</option>`).join("")}</select>
     <label for="fp-k2">Nome do vendedor como aparece na nota (REPRESENTANTE)</label><input id="fp-k2" value="${esc(p.nome_k2 || "")}" placeholder="ex.: RODOLPHO">
+    <label for="fp-placa">Placa do caminhão (motorista)</label><input id="fp-placa" value="${esc(p.placa || "")}" placeholder="ex.: FQR6855">
     <label for="fp-tel">Telefone</label><input id="fp-tel" type="tel" value="${esc(p.telefone || "")}">
     <label>Empresas</label>${empresas.map(e => `<label class="chk"><input type="checkbox" data-emp="${e.id}" ${emps.includes(e.id) ? "checked" : ""}> ${esc(e.nome)}</label>`).join("")}
     <label class="chk"><input type="checkbox" id="fp-av" ${p.recebe_avisos ? "checked" : ""}> Recebe aviso de não entrega</label>
@@ -498,7 +500,7 @@ function formPessoa(p, emps) {
   $("#fp-c").addEventListener("click", fecharModal);
   $("#f-p").addEventListener("submit", async e => {
     e.preventDefault();
-    const dados = { nome: $("#fp-nome").value.trim(), email: $("#fp-email").value.trim().toLowerCase(), papel: $("#fp-papel").value, nome_k2: $("#fp-k2").value.trim().toUpperCase() || null, telefone: $("#fp-tel").value.trim() || null, recebe_avisos: $("#fp-av").checked, ativo: $("#fp-at").checked };
+    const dados = { nome: $("#fp-nome").value.trim(), email: $("#fp-email").value.trim().toLowerCase(), papel: $("#fp-papel").value, nome_k2: $("#fp-k2").value.trim().toUpperCase() || null, telefone: $("#fp-tel").value.trim() || null, placa: $("#fp-placa").value.trim().toUpperCase().replace(/[^A-Z0-9]/g, "") || null, recebe_avisos: $("#fp-av").checked, ativo: $("#fp-at").checked };
     const r = p.id ? await sb.from("pessoas").update(dados).eq("id", p.id).select("id").single() : await sb.from("pessoas").insert(dados).select("id").single();
     if (r.error) { $("#fp-msg").textContent = r.error.message; return; }
     const id = r.data.id, marc = [...document.querySelectorAll("[data-emp]")].filter(x => x.checked).map(x => Number(x.dataset.emp));
