@@ -61,3 +61,5 @@ td.v{text-align:right;white-space:nowrap}
 .chk{display:flex;align-items:center;gap:10px;margin:10px 0;color:var(--ink);font-size:16px}.chk input{width:22px;height:22px}
 @media(max-width:600px){table{font-size:13px}.esconde-cel{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+td.assina{min-width:150px;border-bottom:1px solid var(--ink)}
+@media print{header,.sem-impr,#toast,#modal{display:none!important}body{background:#fff;color:#000;font-size:12px}main{max-width:none;padding:0}table{font-size:11px}th,td{padding:4px}.scroll{overflow:visible}h1{font-size:18px}h2{font-size:14px;margin-top:12px}.esconde-cel{display:table-cell!important}tr{break-inside:avoid}}

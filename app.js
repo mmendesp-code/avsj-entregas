@@ -36,13 +36,15 @@ addEventListener("online", enviarFila);
 setInterval(enviarFila, 60000);
 
 // ---------- Login ----------
+const DOMINIO_USUARIO = "entregas.avsj.invalid";
+const emailLogin = v => { v = v.trim().toLowerCase(); return v.includes("@") ? v : `${v}@${DOMINIO_USUARIO}`; };
 function telaLogin(msg = "") {
   $("#abas").innerHTML = ""; $("#sair").hidden = true;
   tela.innerHTML = `
   <h1>Entregas da Avícola</h1>
-  <p class="sub">Entre com o e-mail que o Marcelo cadastrou para você.</p>
+  <p class="sub">Entre com o e-mail ou o usuário que o Marcelo cadastrou para você.</p>
   <form id="f-login" class="cartao">
-    <label for="l-email">E-mail</label><input id="l-email" type="email" autocomplete="email" required>
+    <label for="l-email">E-mail ou usuário</label><input id="l-email" type="text" autocomplete="username" autocapitalize="none" required>
     <label for="l-senha">Senha</label><input id="l-senha" type="password" autocomplete="current-password" required minlength="6">
     <p class="erro" id="l-msg">${esc(msg)}</p>
     <div class="fila"><button class="bt" type="submit">Entrar</button><button class="bt sec" type="button" id="l-novo">Primeiro acesso</button></div>
@@ -50,7 +52,7 @@ function telaLogin(msg = "") {
   </form>`;
   $("#f-login").addEventListener("submit", async e => {
     e.preventDefault();
-    const { error } = await sb.auth.signInWithPassword({ email: $("#l-email").value.trim(), password: $("#l-senha").value });
+    const { error } = await sb.auth.signInWithPassword({ email: emailLogin($("#l-email").value), password: $("#l-senha").value });
     if (error) $("#l-msg").textContent = error.message.includes("Email not confirmed") ? "Confirme o e-mail: abra o link que chegou na sua caixa de entrada." : "E-mail ou senha não conferem.";
   });
   $("#l-novo").addEventListener("click", async () => {
@@ -106,7 +108,7 @@ async function iniciar() {
 function abasDoPapel() {
   if (eu.papel === "motorista") return [["rota", "Minha rota"]];
   if (eu.papel === "vendedor") return [["avisos", "Avisos"], ["clientes", "Entregas dos meus clientes"], ["conta", "Minha conta"]];
-  return [["painel", "Painel"], ["avisos", "Avisos"], ["importar", "Importar notas"], ["pessoas", "Pessoas"], ["conta", "Minha conta"]];
+  return [["painel", "Painel"], ["romaneio", "Romaneio"], ["avisos", "Avisos"], ["importar", "Importar notas"], ["pessoas", "Pessoas"], ["conta", "Minha conta"]];
 }
 async function montarAbas() {
   let pend = 0;
@@ -125,7 +127,7 @@ function ouvirAvisos() {
 }
 
 function desenhar() {
-  const f = { rota: telaRota, avisos: telaAvisos, clientes: telaClientesVendedor, painel: telaPainel, importar: telaImportar, pessoas: telaPessoas, conta: telaConta }[aba];
+  const f = { rota: telaRota, avisos: telaAvisos, clientes: telaClientesVendedor, painel: telaPainel, romaneio: telaRomaneio, importar: telaImportar, pessoas: telaPessoas, conta: telaConta }[aba];
   tela.innerHTML = `<p class="carregando">Carregando…</p>`;
   f().catch(e => { console.error(e); tela.innerHTML = `<p class="erro">Não consegui carregar: ${esc(e.message || e)}</p>`; });
 }
@@ -381,6 +383,57 @@ async function telaPainel() {
   tela.querySelectorAll("[data-foto]").forEach(b => b.addEventListener("click", async () => { const u = await urlFoto(b.dataset.foto); abrirModal(`<img alt="Foto do local" style="width:100%;border-radius:12px" src="${esc(u)}"><p><button class="bt sec" id="fx">Fechar</button></p>`); $("#fx").addEventListener("click", fecharModal); }));
 }
 
+// ---------- Romaneio de carga (gestores) ----------
+const num = (v, d = 0) => Number(v || 0).toLocaleString("pt-BR", { minimumFractionDigits: d, maximumFractionDigits: d });
+async function telaRomaneio() {
+  const st = telaRomaneio.f || (telaRomaneio.f = { data: hoje(), carga: null });
+  const [{ data: cargas }, { data: pessoas }] = await Promise.all([
+    sb.from("cargas").select("*").gte("data", addDias(st.data, -0)).lte("data", st.data).order("placa"),
+    sb.from("pessoas").select("id,nome")]);
+  const nomeP = id => pessoas?.find(x => x.id === id)?.nome || "sem motorista";
+  if (!cargas?.length) {
+    tela.innerHTML = `<h1>Romaneio de carga</h1><div class="fila sem-impr"><label style="flex:0 0 auto;margin:0">Viagem de</label><input type="date" id="r-data" value="${st.data}"></div><p class="vazio">Nenhuma viagem nessa data.</p>`;
+    $("#r-data").addEventListener("change", e => { st.data = e.target.value; st.carga = null; desenhar(); }); return;
+  }
+  const carga = cargas.find(c => c.id === st.carga) || cargas[0]; st.carga = carga.id;
+  const { data: ents } = await sb.from("entregas").select("*, clientes(*), empresas(codigo,nome), entrega_itens(*)").eq("carga_id", carga.id).order("ordem");
+  const l = ents || [];
+  const paradas = agruparParadas(l);
+  const emps = [...new Map(l.map(e => [e.empresa_id, e.empresas])).entries()].sort((a, b) => a[0] - b[0]);
+  const soma = (arr, k) => arr.reduce((t, e) => t + Number(e[k] || 0), 0);
+  const itens = new Map();
+  for (const e of l) for (const it of e.entrega_itens || []) {
+    const k = e.empresa_id + "|" + it.codigo + "|" + it.unidade;
+    if (!itens.has(k)) itens.set(k, { emp: e.empresas?.nome, codigo: it.codigo, descricao: it.descricao, unidade: it.unidade, q: 0, v: 0 });
+    const x = itens.get(k); x.q += Number(it.quantidade || 0); x.v += Number(it.valor || 0);
+  }
+  const listaItens = [...itens.values()].sort((a, b) => (a.emp + a.descricao).localeCompare(b.emp + b.descricao));
+  const semItens = l.filter(e => !(e.entrega_itens || []).length).length;
+  tela.innerHTML = `
+    <div class="fila sem-impr"><label style="flex:0 0 auto;margin:0">Viagem de</label><input type="date" id="r-data" value="${st.data}">
+      <select id="r-carga">${cargas.map(c => `<option value="${c.id}" ${c.id === carga.id ? "selected" : ""}>${esc(c.placa || "sem placa")} · ${esc(nomeP(c.motorista_id))}</option>`).join("")}</select>
+      <button class="bt" id="r-imp">Imprimir</button></div>
+    <h1>Romaneio de carga · ${dataBR(carga.data)}</h1>
+    <p class="sub">Placa ${esc(carga.placa || "—")} · Motorista ${esc(nomeP(carga.motorista_id))} · ${esc(carga.regiao || "")}</p>
+    <div class="scroll"><table><thead><tr><th>Empresa</th><th class="v">Paradas</th><th class="v">Notas</th><th class="v">Volumes</th><th class="v">Peso (kg)</th><th class="v">Valor</th></tr></thead><tbody>
+    ${emps.map(([id, em]) => { const le = l.filter(e => e.empresa_id === id); return `<tr><td>${esc(em?.nome)}</td><td class="v">${new Set(le.map(e => e.cliente_id)).size}</td><td class="v">${le.length}</td><td class="v">${num(soma(le, "volumes"))}</td><td class="v">${num(soma(le, "peso_kg"), 1)}</td><td class="v">${brl(soma(le, "valor"))}</td></tr>`; }).join("")}
+    <tr><th>Total da carga</th><th class="v">${paradas.length}</th><th class="v">${l.length}</th><th class="v">${num(soma(l, "volumes"))}</th><th class="v">${num(soma(l, "peso_kg"), 1)}</th><th class="v">${brl(soma(l, "valor"))}</th></tr></tbody></table></div>
+    <h2>Itens para carregar</h2>
+    ${semItens ? `<p class="pequeno sem-impr">${semItens} nota(s) sem itens: foram importadas antes desta versão. Importe os XMLs de novo para completar (não duplica).</p>` : ""}
+    <div class="scroll"><table><thead><tr>${emps.length > 1 ? "<th>Empresa</th>" : ""}<th>Código</th><th>Produto</th><th>Un.</th><th class="v">Quantidade</th><th class="v esconde-cel">Valor</th></tr></thead><tbody>
+    ${listaItens.map(x => `<tr>${emps.length > 1 ? `<td>${esc(x.emp)}</td>` : ""}<td>${esc(x.codigo)}</td><td>${esc(x.descricao)}</td><td>${esc(x.unidade)}</td><td class="v">${num(x.q, x.q % 1 ? 3 : 0)}</td><td class="v esconde-cel">${brl(x.v)}</td></tr>`).join("") || `<tr><td colspan="6" class="vazio">Sem itens.</td></tr>`}
+    </tbody></table></div>
+    <h2>Paradas na ordem da rota</h2>
+    <div class="scroll"><table class="romaneio"><thead><tr><th>#</th><th>Cliente</th><th>Notas</th><th class="v">Vol.</th><th class="v">Peso</th><th class="v">Valor</th><th>Recebido por</th></tr></thead><tbody>
+    ${paradas.map((p, i) => { const c = p.cliente; const porEmp = emps.map(([id, em]) => { const ne = p.entregas.filter(e => e.empresa_id === id); return ne.length ? `<div>${emps.length > 1 ? `<b>${esc(em?.nome)}:</b> ` : ""}${ne.map(e => esc(e.nota_k2)).join(", ")}</div>` : ""; }).join("");
+      return `<tr><td>${i + 1}</td><td><b>${esc(c.nome)}</b><div class="pequeno">${esc(enderecoTexto(c))}${c.cnpj ? " · " + esc(c.cnpj) : ""}</div></td><td>${porEmp}</td><td class="v">${num(soma(p.entregas, "volumes"))}</td><td class="v">${num(soma(p.entregas, "peso_kg"), 1)}</td><td class="v">${brl(p.valor)}</td><td class="assina"></td></tr>`; }).join("")}
+    </tbody></table></div>
+    <p class="pequeno">Gerado em ${new Date().toLocaleString("pt-BR")}. Clientes comuns às duas empresas aparecem numa parada só, com as notas de cada empresa separadas.</p>`;
+  $("#r-data").addEventListener("change", e => { st.data = e.target.value; st.carga = null; desenhar(); });
+  $("#r-carga").addEventListener("change", e => { st.carga = Number(e.target.value); desenhar(); });
+  $("#r-imp").addEventListener("click", () => window.print());
+}
+
 // ---------- Importar XMLs (gestores) ----------
 function lerNFe(texto, nomeArq) {
   const doc = new DOMParser().parseFromString(texto, "application/xml");
@@ -397,7 +450,11 @@ function lerNFe(texto, nomeArq) {
     emitCnpj: g(emit, "CNPJ"), destDoc: g(dest, "CNPJ") || g(dest, "CPF"), nome: g(dest, "xNome"),
     endereco: lgr.includes(nro) || !nro ? lgr : `${lgr}, ${nro}`, bairro: g(ed, "xBairro"), cidade: g(ed, "xMun"), uf: g(ed, "UF"), cep: g(ed, "CEP"),
     valor: Number(g(inf.getElementsByTagNameNS("*", "ICMSTot")[0], "vNF") || 0), placa: g(transp, "placa"), vendedor: rep.toUpperCase(),
-    autorizada: !prot || g(prot, "cStat") === "100"
+    autorizada: !prot || g(prot, "cStat") === "100",
+    volumes: [...(transp?.getElementsByTagNameNS("*", "vol") || [])].reduce((t, v) => t + Number(g(v, "qVol") || 0), 0) || null,
+    peso: [...(transp?.getElementsByTagNameNS("*", "vol") || [])].reduce((t, v) => t + Number(g(v, "pesoB") || g(v, "pesoL") || 0), 0) || null,
+    itens: [...inf.getElementsByTagNameNS("*", "det")].map(d => { const pr = d.getElementsByTagNameNS("*", "prod")[0];
+      return { n_item: Number(d.getAttribute("nItem")), codigo: g(pr, "cProd"), descricao: g(pr, "xProd"), unidade: g(pr, "uCom"), quantidade: Number(g(pr, "qCom") || 0), valor: Number(g(pr, "vProd") || 0) }; })
   };
 }
 function proximaViagem(s) { let d = addDias(s, 1); if (new Date(d + "T12:00:00").getDay() === 0) d = addDias(d, 1); return d; }
@@ -461,10 +518,16 @@ async function importarGrupos(gs, motoristas) {
     const ordenadas = [...notas].sort((a, b) => (a.bairro + a.nome).localeCompare(b.bairro + b.nome));
     const ordemCli = new Map(); ordenadas.forEach(n => { if (!ordemCli.has(n.destDoc)) ordemCli.set(n.destDoc, (ordemCli.size + 1) * 10); });
     const linhas = notas.map(n => { const vid = n.vendedor ? acharVend(n.vendedor) : null; if (n.vendedor && !vid) semVendedor.add(n.vendedor);
-      return { carga_id: carga.id, cliente_id: idCli[n.destDoc], empresa_id: n.empresa.id, nota_k2: n.nNF, chave_nfe: n.chave, cnpj_emitente: n.emitCnpj, valor: n.valor, ordem: ordemCli.get(n.destDoc), vendedor_id: vid, vendedor_nota: n.vendedor || null }; });
+      return { carga_id: carga.id, cliente_id: idCli[n.destDoc], empresa_id: n.empresa.id, nota_k2: n.nNF, chave_nfe: n.chave, cnpj_emitente: n.emitCnpj, valor: n.valor, ordem: ordemCli.get(n.destDoc), vendedor_id: vid, vendedor_nota: n.vendedor || null, volumes: n.volumes, peso_kg: n.peso }; });
     const { data: ins, error: e2 } = await sb.from("entregas").upsert(linhas, { onConflict: "chave_nfe", ignoreDuplicates: true }).select("id");
     if (e2) throw e2;
     novas += ins?.length || 0; repetidas += linhas.length - (ins?.length || 0);
+    // itens e volumes (também completa notas importadas antes desta versão)
+    const { data: todas } = await sb.from("entregas").select("id,chave_nfe,volumes").in("chave_nfe", notas.map(n => n.chave));
+    const porChave = Object.fromEntries((todas || []).map(e => [e.chave_nfe, e]));
+    const itens = notas.flatMap(n => porChave[n.chave] ? n.itens.map(it => ({ ...it, entrega_id: porChave[n.chave].id })) : []);
+    for (let j = 0; j < itens.length; j += 500) { const r = await sb.from("entrega_itens").upsert(itens.slice(j, j + 500), { onConflict: "entrega_id,n_item", ignoreDuplicates: true }); if (r.error) throw r.error; }
+    for (const n of notas) { const e = porChave[n.chave]; if (e && e.volumes == null && (n.volumes || n.peso)) await sb.from("entregas").update({ volumes: n.volumes, peso_kg: n.peso }).eq("id", e.id); }
     // carteira: só preenche se o cliente ainda não tem vendedor naquela empresa
     const cart = linhas.filter(l => l.vendedor_id).map(l => ({ cliente_id: l.cliente_id, empresa_id: l.empresa_id, vendedor_id: l.vendedor_id }));
     if (cart.length) await sb.from("carteira").upsert(cart, { onConflict: "cliente_id,empresa_id", ignoreDuplicates: true });
@@ -479,7 +542,7 @@ async function telaPessoas() {
   tela.innerHTML = `<h1>Pessoas</h1><p class="sub">Quem usa o app. A pessoa entra com o e-mail cadastrado aqui ("Primeiro acesso" na tela de entrada).</p>
     <button class="bt" id="pp-novo">Cadastrar pessoa</button>
     <div class="scroll"><table><thead><tr><th>Nome</th><th>Papel</th><th class="esconde-cel">E-mail</th><th>Empresas</th><th>Avisos</th><th></th></tr></thead><tbody>
-    ${(ps || []).map((p, i) => `<tr><td>${esc(p.nome)}${p.nome_k2 ? `<div class="pequeno">na nota: ${esc(p.nome_k2)}</div>` : ""}${p.placa ? `<div class="pequeno">placa ${esc(p.placa)}</div>` : ""}${p.ativo ? "" : ` <span class="pequeno">(inativo)</span>`}</td><td>${NOME_PAPEL[p.papel]}</td><td class="esconde-cel">${esc(p.email || "")}${p.auth_user_id ? "" : `<div class="pequeno">ainda não entrou</div>`}</td><td>${esc(empDe(p.id))}</td><td>${p.recebe_avisos ? "Sim" : "Não"}</td><td><button class="link" data-ed="${i}">editar</button></td></tr>`).join("")}
+    ${(ps || []).map((p, i) => `<tr><td>${esc(p.nome)}${p.nome_k2 ? `<div class="pequeno">na nota: ${esc(p.nome_k2)}</div>` : ""}${p.placa ? `<div class="pequeno">placa ${esc(p.placa)}</div>` : ""}${p.ativo ? "" : ` <span class="pequeno">(inativo)</span>`}</td><td>${NOME_PAPEL[p.papel]}</td><td class="esconde-cel">${esc(p.usuario ? "" : (p.email || ""))}${p.usuario ? `<div class="pequeno">usuário: ${esc(p.usuario)}</div>` : ""}${p.auth_user_id ? "" : `<div class="pequeno">sem acesso ainda</div>`}</td><td>${esc(empDe(p.id))}</td><td>${p.recebe_avisos ? "Sim" : "Não"}</td><td><button class="link" data-ed="${i}">editar</button></td></tr>`).join("")}
     </tbody></table></div>`;
   $("#pp-novo").addEventListener("click", () => formPessoa(null, []));
   tela.querySelectorAll("[data-ed]").forEach(b => b.addEventListener("click", () => { const p = ps[Number(b.dataset.ed)]; formPessoa(p, (pe || []).filter(x => x.pessoa_id === p.id).map(x => x.empresa_id)); }));
@@ -488,7 +551,10 @@ function formPessoa(p, emps) {
   p = p || { papel: "vendedor", ativo: true, recebe_avisos: true, aviso_app: true };
   abrirModal(`<h2>${p.id ? "Editar" : "Cadastrar"} pessoa</h2><form id="f-p">
     <label for="fp-nome">Nome</label><input id="fp-nome" required value="${esc(p.nome || "")}">
-    <label for="fp-email">E-mail de acesso</label><input id="fp-email" type="email" required value="${esc(p.email || "")}">
+    <label for="fp-email">E-mail de acesso <span class="pequeno">(motorista sem e-mail: deixe em branco e crie usuário e senha abaixo)</span></label><input id="fp-email" type="email" value="${esc(p.usuario ? "" : (p.email || ""))}">
+    ${p.id ? `<div class="cartao"><b>Acesso sem e-mail</b><p class="pequeno">${p.usuario ? `Usuário atual: <b>${esc(p.usuario)}</b>. Para trocar a senha, escreva a nova e toque em Salvar acesso.` : "Para quem não tem e-mail, como o motorista. A pessoa entra com o usuário no lugar do e-mail."}</p>
+      <div class="fila"><input id="fp-usu" placeholder="usuário, ex.: roni" value="${esc(p.usuario || "")}" autocapitalize="none"><input id="fp-pin" type="text" placeholder="senha (6 ou mais)" autocomplete="off"></div>
+      <p><button class="bt sec" type="button" id="fp-acesso">Salvar acesso</button></p></div>` : `<p class="pequeno">Para criar usuário e senha sem e-mail, salve a pessoa e depois abra "editar".</p>`}
     <label for="fp-papel">Papel</label><select id="fp-papel">${Object.entries(NOME_PAPEL).map(([k, v]) => `<option value="${k}" ${p.papel === k ? "selected" : ""}>${v}</option>`).join("")}</select>
     <label for="fp-k2">Nome do vendedor como aparece na nota (REPRESENTANTE)</label><input id="fp-k2" value="${esc(p.nome_k2 || "")}" placeholder="ex.: RODOLPHO">
     <label for="fp-placa">Placa do caminhão (motorista)</label><input id="fp-placa" value="${esc(p.placa || "")}" placeholder="ex.: FQR6855">
@@ -499,10 +565,19 @@ function formPessoa(p, emps) {
     <p class="erro" id="fp-msg"></p>
     <div class="fila"><button class="bt sec" type="button" id="fp-c">Cancelar</button><button class="bt">Salvar</button></div></form>`);
   $("#fp-c").addEventListener("click", fecharModal);
+  $("#fp-acesso")?.addEventListener("click", async () => {
+    $("#fp-msg").textContent = "Salvando acesso…";
+    const { data, error } = await sb.functions.invoke("criar-acesso", { body: { pessoa_id: p.id, usuario: $("#fp-usu").value, senha: $("#fp-pin").value } });
+    let msg = data?.erro; if (error && !msg) { try { msg = (await error.context.json()).erro; } catch { msg = error.message; } }
+    $("#fp-msg").textContent = msg ? msg : `Pronto: entra com o usuário ${data.usuario} e a senha que você escreveu.`;
+    if (!msg) { p.usuario = data.usuario; }
+  });
   $("#f-p").addEventListener("submit", async e => {
     e.preventDefault();
-    const dados = { nome: $("#fp-nome").value.trim(), email: $("#fp-email").value.trim().toLowerCase(), papel: $("#fp-papel").value, nome_k2: $("#fp-k2").value.trim().toUpperCase() || null, telefone: $("#fp-tel").value.trim() || null, placa: $("#fp-placa").value.trim().toUpperCase().replace(/[^A-Z0-9]/g, "") || null, recebe_avisos: $("#fp-av").checked, ativo: $("#fp-at").checked };
-    const { data: mesmo } = await sb.from("pessoas").select("id,nome").ilike("email", dados.email);
+    const emailDig = $("#fp-email").value.trim().toLowerCase();
+    if (!emailDig && !p.usuario && $("#fp-papel").value !== "motorista") { $("#fp-msg").textContent = "Escreva o e-mail de acesso."; return; }
+    const dados = { nome: $("#fp-nome").value.trim(), email: p.usuario && !emailDig ? p.email : (emailDig || null), papel: $("#fp-papel").value, nome_k2: $("#fp-k2").value.trim().toUpperCase() || null, telefone: $("#fp-tel").value.trim() || null, placa: $("#fp-placa").value.trim().toUpperCase().replace(/[^A-Z0-9]/g, "") || null, recebe_avisos: $("#fp-av").checked, ativo: $("#fp-at").checked };
+    const { data: mesmo } = dados.email ? await sb.from("pessoas").select("id,nome").ilike("email", dados.email) : { data: [] };
     const outro = (mesmo || []).find(x => x.id !== p.id);
     if (outro) { $("#fp-msg").textContent = `Esse e-mail já é de ${outro.nome}. Cada pessoa precisa de um e-mail próprio para entrar no app.`; return; }
     const r = p.id ? await sb.from("pessoas").update(dados).eq("id", p.id).select("id").single() : await sb.from("pessoas").insert(dados).select("id").single();
