@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#7a1f1a">
+<title>Entregas Avícola</title>
+<link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="topo">
+  <div class="marca">Entregas</div>
+  <nav id="abas"></nav>
+  <button id="sair" class="link" hidden>Sair</button>
+</header>
+<main id="tela"><p class="carregando">Carregando…</p></main>
+<div id="modal" hidden><div class="caixa" id="modal-caixa"></div></div>
+<div id="toast" hidden></div>
+<script src="supabase.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
