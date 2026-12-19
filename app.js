@@ -719,7 +719,7 @@ function formPessoa(p, emps) {
     <label for="fp-email">E-mail de acesso <span class="pequeno">(opcional: quem não tem e-mail entra com usuário e senha, criados abaixo)</span></label><input id="fp-email" type="email" value="${esc(p.usuario ? "" : (p.email || ""))}">
     ${p.id ? `<div class="cartao"><b>Acesso sem e-mail</b><p class="pequeno">${p.usuario ? `Usuário atual: <b>${esc(p.usuario)}</b>. Para trocar a senha, escreva a nova e toque em Salvar acesso.` : "Para quem não tem e-mail ou para teste. A pessoa entra com o usuário no lugar do e-mail."}</p>
       <div class="fila"><input id="fp-usu" placeholder="usuário, ex.: roni" value="${esc(p.usuario || "")}" autocapitalize="none"><input id="fp-pin" type="text" placeholder="senha (6 ou mais)" autocomplete="off"></div>
-      <p><button class="bt sec" type="button" id="fp-acesso">Salvar acesso</button></p></div>` : `<p class="pequeno">Para criar usuário e senha sem e-mail, salve a pessoa e depois abra "editar".</p>`}
+      <p><button class="bt sec" type="button" id="fp-acesso">Salvar acesso</button></p><p class="erro" id="fp-amsg" role="status"></p></div>` : `<p class="pequeno">Para criar usuário e senha sem e-mail, salve a pessoa e depois abra "editar".</p>`}
     <label for="fp-papel">Papel</label><select id="fp-papel">${Object.entries(NOME_PAPEL).map(([k, v]) => `<option value="${k}" ${p.papel === k ? "selected" : ""}>${v}</option>`).join("")}</select>
     <label for="fp-k2">Nome do vendedor como aparece na nota (REPRESENTANTE)</label><input id="fp-k2" value="${esc(p.nome_k2 || "")}" placeholder="ex.: RODOLPHO">
     <label for="fp-placa">Placa do caminhão (motorista)</label><input id="fp-placa" value="${esc(p.placa || "")}" placeholder="ex.: FQR6855">
@@ -731,11 +731,15 @@ function formPessoa(p, emps) {
     <div class="fila"><button class="bt sec" type="button" id="fp-c">Cancelar</button><button class="bt">Salvar</button></div></form>`);
   $("#fp-c").addEventListener("click", fecharModal);
   $("#fp-acesso")?.addEventListener("click", async () => {
-    $("#fp-msg").textContent = "Salvando acesso…";
-    const { data, error } = await sb.functions.invoke("criar-acesso", { body: { pessoa_id: p.id, usuario: $("#fp-usu").value, senha: $("#fp-pin").value } });
+    const am = $("#fp-amsg"), usu = $("#fp-usu").value.trim().toLowerCase(), senha = $("#fp-pin").value;
+    if (!/^[a-z0-9._-]{3,30}$/.test(usu)) { am.textContent = "Usuário: de 3 a 30 letras sem acento, números, ponto ou traço, sem espaço."; return; }
+    if (senha.length < 6) { am.textContent = "A senha precisa ter pelo menos 6 caracteres."; return; }
+    am.textContent = "Salvando acesso…";
+    const { data, error } = await sb.functions.invoke("criar-acesso", { body: { pessoa_id: p.id, usuario: usu, senha } });
     let msg = data?.erro; if (error && !msg) { try { msg = (await error.context.json()).erro; } catch { msg = error.message; } }
-    $("#fp-msg").textContent = msg ? msg : `Pronto: entra com o usuário ${data.usuario} e a senha que você escreveu.`;
-    if (!msg) { p.usuario = data.usuario; }
+    am.textContent = msg ? "Não deu certo: " + msg : `Pronto: entra com o usuário ${data.usuario} e a senha que você escreveu.`;
+    am.style.color = msg ? "" : "var(--ok)";
+    if (!msg) { p.usuario = data.usuario; toast("Acesso criado para " + data.usuario + "."); }
   });
   $("#f-p").addEventListener("submit", async e => {
     e.preventDefault();
