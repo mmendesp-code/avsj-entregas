@@ -457,7 +457,8 @@ function lerNFe(texto, nomeArq) {
       return { n_item: Number(d.getAttribute("nItem")), codigo: g(pr, "cProd"), descricao: g(pr, "xProd"), unidade: g(pr, "uCom"), quantidade: Number(g(pr, "qCom") || 0), valor: Number(g(pr, "vProd") || 0) }; })
   };
 }
-function proximaViagem(s) { let d = addDias(s, 1); while ([0, 6].includes(new Date(d + "T12:00:00").getDay())) d = addDias(d, 1); return d; }
+const DIAS_SEM = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
+function proximaViagem(s, dias) { const ok = dias?.length ? dias : [1, 2, 3, 4, 5]; let d = addDias(s, 1); for (let k = 0; k < 7 && !ok.includes(new Date(d + "T12:00:00").getDay()); k++) d = addDias(d, 1); return d; }
 async function telaImportar() {
   tela.innerHTML = `<h1>Importar notas da carga</h1>
     <p class="sub">Escolha os XMLs das NF-e (do Kapty, tela DFe) que vão no caminhão. O app junta as notas pela placa; você escolhe a data da viagem e marca quais notas entram. Notas de semanas diferentes: importe uma carga de cada vez.</p>
@@ -485,16 +486,16 @@ async function telaImportar() {
     const grupos = new Map();
     for (const n of validas) { const k = n.placa || "sem placa"; if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(n); }
     const [{ data: mots }, { data: ult }] = await Promise.all([
-      sb.from("pessoas").select("id,nome,placa").eq("papel", "motorista").eq("ativo", true).order("nome"),
+      sb.from("pessoas").select("id,nome,placa,dias_viagem").eq("papel", "motorista").eq("ativo", true).order("nome"),
       sb.from("cargas").select("placa,motorista_id,data").not("motorista_id", "is", null).order("data", { ascending: false }).limit(200)]);
     const gs = [...grupos.entries()].sort();
     gs.forEach(([, l]) => l.sort((a, b) => (a.emissao + a.nome).localeCompare(b.emissao + b.nome)));
     const norm = x => (x || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
     $("#imp-prev").innerHTML = `${erros.length ? `<div class="cartao"><b>Fora da importação (${erros.length})</b><p class="pequeno">${erros.map(esc).join("<br>")}</p></div>` : ""}
       ${gs.map(([placa, l], i) => { const padrao = (mots || []).find(m => norm(m.placa) === norm(placa))?.id || ult?.find(c => c.placa === placa)?.motorista_id || "";
-        const ultEmi = l.map(n => n.emissao).sort().pop();
+        const ultEmi = l.map(n => n.emissao).sort().pop(); const dias = (mots || []).find(m => norm(m.placa) === norm(placa))?.dias_viagem;
         return `<div class="cartao"><b>Caminhão ${esc(placa)}</b>
-        <div class="fila"><div><label for="imp-data-${i}">Data da viagem</label><input type="date" id="imp-data-${i}" value="${proximaViagem(ultEmi)}"></div>
+        <div class="fila"><div><label for="imp-data-${i}">Data da viagem</label><input type="date" id="imp-data-${i}" value="${proximaViagem(ultEmi, dias)}">${dias?.length ? `<div class="pequeno">viagens: ${dias.map(d => DIAS_SEM[d]).join(" e ")}; feriado? troque a data</div>` : ""}</div>
         <div><label for="imp-mot-${i}">Motorista</label><select id="imp-mot-${i}" data-mot="${i}"><option value="">${mots?.length ? "Escolha o motorista…" : "Nenhum motorista cadastrado"}</option><option value="-" ${padrao ? "" : (mots?.length ? "" : "selected")}>Definir depois</option>${(mots || []).map(m => `<option value="${m.id}" ${m.id === padrao ? "selected" : ""}>${esc(m.nome)}</option>`).join("")}</select></div></div>
         <p class="pequeno"><button class="link" type="button" data-todas="${i}">marcar todas</button> · <button class="link" type="button" data-nenhuma="${i}">desmarcar todas</button> · <span id="imp-soma-${i}"></span></p>
         <div class="scroll"><table><thead><tr><th></th><th>Emissão</th><th>Empresa</th><th>NF</th><th>Cliente</th><th>Valor</th><th>No app</th></tr></thead><tbody>
@@ -590,7 +591,7 @@ async function telaPessoas() {
   tela.innerHTML = `<h1>Pessoas</h1><p class="sub">Quem usa o app. A pessoa entra com o e-mail cadastrado aqui ("Primeiro acesso" na tela de entrada).</p>
     <button class="bt" id="pp-novo">Cadastrar pessoa</button>
     <div class="scroll"><table><thead><tr><th>Nome</th><th>Papel</th><th class="esconde-cel">E-mail</th><th>Empresas</th><th>Avisos</th><th></th></tr></thead><tbody>
-    ${(ps || []).map((p, i) => `<tr><td>${esc(p.nome)}${p.nome_k2 ? `<div class="pequeno">na nota: ${esc(p.nome_k2)}</div>` : ""}${p.placa ? `<div class="pequeno">placa ${esc(p.placa)}</div>` : ""}${p.ativo ? "" : ` <span class="pequeno">(inativo)</span>`}</td><td>${NOME_PAPEL[p.papel]}</td><td class="esconde-cel">${esc(p.usuario ? "" : (p.email || ""))}${p.usuario ? `<div class="pequeno">usuário: ${esc(p.usuario)}</div>` : ""}${p.auth_user_id ? "" : `<div class="pequeno">sem acesso ainda</div>`}</td><td>${esc(empDe(p.id))}</td><td>${p.recebe_avisos ? "Sim" : "Não"}</td><td><button class="link" data-ed="${i}">editar</button></td></tr>`).join("")}
+    ${(ps || []).map((p, i) => `<tr><td>${esc(p.nome)}${p.nome_k2 ? `<div class="pequeno">na nota: ${esc(p.nome_k2)}</div>` : ""}${p.placa ? `<div class="pequeno">placa ${esc(p.placa)}${p.dias_viagem?.length ? " · " + p.dias_viagem.map(d => DIAS_SEM[d]).join(" e ") : ""}</div>` : ""}${p.ativo ? "" : ` <span class="pequeno">(inativo)</span>`}</td><td>${NOME_PAPEL[p.papel]}</td><td class="esconde-cel">${esc(p.usuario ? "" : (p.email || ""))}${p.usuario ? `<div class="pequeno">usuário: ${esc(p.usuario)}</div>` : ""}${p.auth_user_id ? "" : `<div class="pequeno">sem acesso ainda</div>`}</td><td>${esc(empDe(p.id))}</td><td>${p.recebe_avisos ? "Sim" : "Não"}</td><td><button class="link" data-ed="${i}">editar</button></td></tr>`).join("")}
     </tbody></table></div>`;
   $("#pp-novo").addEventListener("click", () => formPessoa(null, []));
   tela.querySelectorAll("[data-ed]").forEach(b => b.addEventListener("click", () => { const p = ps[Number(b.dataset.ed)]; formPessoa(p, (pe || []).filter(x => x.pessoa_id === p.id).map(x => x.empresa_id)); }));
@@ -606,6 +607,7 @@ function formPessoa(p, emps) {
     <label for="fp-papel">Papel</label><select id="fp-papel">${Object.entries(NOME_PAPEL).map(([k, v]) => `<option value="${k}" ${p.papel === k ? "selected" : ""}>${v}</option>`).join("")}</select>
     <label for="fp-k2">Nome do vendedor como aparece na nota (REPRESENTANTE)</label><input id="fp-k2" value="${esc(p.nome_k2 || "")}" placeholder="ex.: RODOLPHO">
     <label for="fp-placa">Placa do caminhão (motorista)</label><input id="fp-placa" value="${esc(p.placa || "")}" placeholder="ex.: FQR6855">
+    <label>Dias da viagem (motorista)</label><div class="fila" style="flex-wrap:wrap">${[1, 2, 3, 4, 5, 6, 0].map(d => `<label style="flex:0 0 auto;margin:0"><input type="checkbox" data-dia="${d}" ${(p.dias_viagem || []).includes(d) ? "checked" : ""}> ${DIAS_SEM[d]}</label>`).join("")}</div>
     <label for="fp-tel">Telefone</label><input id="fp-tel" type="tel" value="${esc(p.telefone || "")}">
     <label>Empresas</label>${empresas.map(e => `<label class="chk"><input type="checkbox" data-emp="${e.id}" ${emps.includes(e.id) ? "checked" : ""}> ${esc(e.nome)}</label>`).join("")}
     <label class="chk"><input type="checkbox" id="fp-av" ${p.recebe_avisos ? "checked" : ""}> Recebe aviso de não entrega</label>
@@ -624,7 +626,7 @@ function formPessoa(p, emps) {
     e.preventDefault();
     const emailDig = $("#fp-email").value.trim().toLowerCase();
     if (!emailDig && !p.usuario && $("#fp-papel").value !== "motorista") { $("#fp-msg").textContent = "Escreva o e-mail de acesso."; return; }
-    const dados = { nome: $("#fp-nome").value.trim(), email: p.usuario && !emailDig ? p.email : (emailDig || null), papel: $("#fp-papel").value, nome_k2: $("#fp-k2").value.trim().toUpperCase() || null, telefone: $("#fp-tel").value.trim() || null, placa: $("#fp-placa").value.trim().toUpperCase().replace(/[^A-Z0-9]/g, "") || null, recebe_avisos: $("#fp-av").checked, ativo: $("#fp-at").checked };
+    const dados = { nome: $("#fp-nome").value.trim(), email: p.usuario && !emailDig ? p.email : (emailDig || null), papel: $("#fp-papel").value, nome_k2: $("#fp-k2").value.trim().toUpperCase() || null, telefone: $("#fp-tel").value.trim() || null, placa: $("#fp-placa").value.trim().toUpperCase().replace(/[^A-Z0-9]/g, "") || null, recebe_avisos: $("#fp-av").checked, ativo: $("#fp-at").checked, dias_viagem: [...document.querySelectorAll("[data-dia]:checked")].map(c => Number(c.dataset.dia)).sort() };
     const { data: mesmo } = dados.email ? await sb.from("pessoas").select("id,nome").ilike("email", dados.email) : { data: [] };
     const outro = (mesmo || []).find(x => x.id !== p.id);
     if (outro) { $("#fp-msg").textContent = `Esse e-mail já é de ${outro.nome}. Cada pessoa precisa de um e-mail próprio para entrar no app.`; return; }
