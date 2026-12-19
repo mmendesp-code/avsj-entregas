@@ -82,6 +82,7 @@ async function iniciar() {
   const { data: { session } } = await sb.auth.getSession();
   if (!session) return telaLogin();
   const { data: p, error } = await sb.rpc("vincular_pessoa");
+  if (location.hash.includes("error=")) history.replaceState(null, "", location.pathname);
   if (error || !p || !p.id) {
     tela.innerHTML = `<h1>Acesso ainda não liberado</h1><p class="sub">O e-mail ${esc(session.user.email)} não está cadastrado no app. Peça ao Marcelo para cadastrar você.</p>`;
     $("#sair").hidden = false; return;
@@ -501,6 +502,9 @@ function formPessoa(p, emps) {
   $("#f-p").addEventListener("submit", async e => {
     e.preventDefault();
     const dados = { nome: $("#fp-nome").value.trim(), email: $("#fp-email").value.trim().toLowerCase(), papel: $("#fp-papel").value, nome_k2: $("#fp-k2").value.trim().toUpperCase() || null, telefone: $("#fp-tel").value.trim() || null, placa: $("#fp-placa").value.trim().toUpperCase().replace(/[^A-Z0-9]/g, "") || null, recebe_avisos: $("#fp-av").checked, ativo: $("#fp-at").checked };
+    const { data: mesmo } = await sb.from("pessoas").select("id,nome").ilike("email", dados.email);
+    const outro = (mesmo || []).find(x => x.id !== p.id);
+    if (outro) { $("#fp-msg").textContent = `Esse e-mail já é de ${outro.nome}. Cada pessoa precisa de um e-mail próprio para entrar no app.`; return; }
     const r = p.id ? await sb.from("pessoas").update(dados).eq("id", p.id).select("id").single() : await sb.from("pessoas").insert(dados).select("id").single();
     if (r.error) { $("#fp-msg").textContent = r.error.message; return; }
     const id = r.data.id, marc = [...document.querySelectorAll("[data-emp]")].filter(x => x.checked).map(x => Number(x.dataset.emp));
