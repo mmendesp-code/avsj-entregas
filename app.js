@@ -585,7 +585,8 @@ async function telaMontar() {
       const ord = [...sel].sort((a, b) => ((a.clientes?.cidade || "") + (a.clientes?.bairro || "") + (a.clientes?.nome || "")).localeCompare((b.clientes?.cidade || "") + (b.clientes?.bairro || "") + (b.clientes?.nome || "")));
       const ordemCli = new Map(); ord.forEach(e => { if (!ordemCli.has(e.cliente_id)) ordemCli.set(e.cliente_id, (ordemCli.size + 1) * 10); });
       for (const [cid, ordem] of ordemCli) { const ids = sel.filter(e => e.cliente_id === cid).map(e => e.id);
-        const { error } = await sb.from("entregas").update({ carga_id: r.data.id, ordem }).in("id", ids).is("carga_id", null); if (error) throw error; }
+        const { error } = await sb.from("entregas").update({ carga_id: r.data.id, ordem }).in("id", ids).is("carga_id", null);
+        if (error) { await sb.from("entregas").update({ carga_id: null }).eq("carga_id", r.data.id); await sb.from("cargas").delete().eq("id", r.data.id); throw error; } }
       st.marcadas.clear();
       telaRomaneio.f = { data: viagem, carga: r.data.id }; aba = "romaneio"; montarAbas(); desenhar(); toast("Carga criada. Escolha o veículo e o motorista.");
     } catch (er) { console.error(er); btn.disabled = false; btn.textContent = "Tentar de novo"; $("#m-msg").textContent = "Erro: " + er.message; }
