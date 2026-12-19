@@ -10,7 +10,7 @@ const brl = v => Number(v || 0).toLocaleString("pt-BR", { style: "currency", cur
 const hoje = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const dataBR = s => s ? s.slice(0, 10).split("-").reverse().join("/") : "";
 const horaBR = s => s ? new Date(s).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
-const NOME_STATUS = { pendente: "Pendente", entregue: "Entregue", nao_entregue: "Não entregue", parcial: "Parcial" };
+const NOME_STATUS = { pendente: "Pendente", entregue: "Entregue", nao_entregue: "Não entregue", parcial: "Parcial", retornar: "Retornar" };
 const NOME_PAPEL = { motorista: "Motorista", vendedor: "Vendedor", gestor: "Gestor", logistica: "Logística" };
 const NOME_ACAO = { ligou: "Ligou", visitou: "Visitou", remarcou: "Remarcou", cancelou: "Cancelou", outro: "Outro" };
 
@@ -25,12 +25,20 @@ $("#modal").addEventListener("click", e => { if (e.target.id === "modal") fechar
 const FILA = "entregas_fila_v1";
 function lerFila() { try { return JSON.parse(localStorage.getItem(FILA) || "[]"); } catch { return []; } }
 function gravarFila(f) { try { localStorage.setItem(FILA, JSON.stringify(f)); } catch { toast("Celular sem espaço para guardar a marcação. Tente de novo com sinal."); } }
-async function enviarFila() {
-  const f = lerFila(); if (!f.length || !navigator.onLine) return;
-  const resto = [];
-  for (const item of f) { try { await gravarParada(item); } catch (e) { console.warn(e); resto.push(item); } }
-  gravarFila(resto);
-  if (f.length !== resto.length) { toast(`${f.length - resto.length} marcação(ões) enviada(s).`); if (aba === "rota") desenhar(); }
+let enviando = null;
+async function enviarFila(quieto) {
+  if (enviando) return enviando;
+  enviando = (async () => {
+    const f = lerFila(); if (!f.length || !navigator.onLine || !eu) return 0;
+    let ok = 0;
+    for (const item of f) { // em ordem; para no primeiro erro para não inverter marcações
+      try { await gravarParada(item); ok++; const k = JSON.stringify(item); gravarFila(lerFila().filter(x => JSON.stringify(x) !== k)); }
+      catch (e) { console.warn(e); break; }
+    }
+    if (ok && !quieto) { toast(`${ok} marcação(ões) enviada(s).`); if (aba === "rota") desenhar(); }
+    return ok;
+  })();
+  try { return await enviando; } finally { enviando = null; }
 }
 addEventListener("online", enviarFila);
 setInterval(enviarFila, 60000);
@@ -81,9 +89,22 @@ function telaNovaSenha() {
 $("#sair").addEventListener("click", async () => { await sb.auth.signOut(); eu = null; telaLogin(); });
 
 async function iniciar() {
-  const { data: { session } } = await sb.auth.getSession();
-  if (!session) return telaLogin();
-  const { data: p, error } = await sb.rpc("vincular_pessoa");
+  let session = null;
+  try { ({ data: { session } } = await comPrazo(sb.auth.getSession(), 8000)); } catch (e) { console.warn(e); }
+  if (!session) { // sem internet e com o acesso vencido: o motorista continua com a rota guardada
+    let guardada = null; try { guardada = JSON.parse(localStorage.getItem(`sb-${new URL(CONFIG.url).hostname.split(".")[0]}-auth-token`) || "null"); } catch {}
+    const uid = guardada?.user?.id; let perfil = null; try { perfil = uid && JSON.parse(localStorage.getItem("perfil_v1:" + uid) || "null"); } catch {}
+    if (perfil && !navigator.onLine) { session = { user: guardada.user }; }
+    else return telaLogin();
+  }
+  const PERFIL = "perfil_v1:" + session.user.id;
+  let perfil = null; try { perfil = JSON.parse(localStorage.getItem(PERFIL) || "null"); } catch {}
+  let p = null, error = null;
+  try { ({ data: p, error } = await comPrazo(sb.rpc("vincular_pessoa"), 10000)); } catch (e) { error = e; }
+  if ((error || !p) && perfil && (!navigator.onLine || !error?.code)) { // sem internet: usa o perfil guardado
+    eu = perfil.eu; empresas = perfil.empresas; motivos = perfil.motivos; minhasEmpresas = perfil.minhasEmpresas;
+    $("#sair").hidden = false; aba = abasDoPapel()[0][0]; montarAbas(); desenhar(); return;
+  }
   if (location.hash.includes("error=")) history.replaceState(null, "", location.pathname);
   if (error || !p || !p.id) {
     tela.innerHTML = `<h1>Acesso ainda não liberado</h1><p class="sub">O e-mail ${esc(session.user.email)} não está cadastrado no app. Peça ao Marcelo para cadastrar você.</p>`;
@@ -96,6 +117,7 @@ async function iniciar() {
     sb.from("pessoa_empresas").select("empresa_id").eq("pessoa_id", eu.id)
   ]);
   empresas = emp.data || []; motivos = mot.data || []; minhasEmpresas = (pe.data || []).map(x => x.empresa_id);
+  try { localStorage.setItem(PERFIL, JSON.stringify({ eu, empresas, motivos, minhasEmpresas })); } catch {}
   $("#sair").hidden = false;
   const abas = abasDoPapel();
   aba = abas[0][0];
@@ -132,24 +154,56 @@ function desenhar() {
   f().catch(e => { console.error(e); tela.innerHTML = `<p class="erro">Não consegui carregar: ${esc(e.message || e)}</p>`; });
 }
 
-// ---------- Motorista ----------
+// ---------- Rota do motorista (funciona sem internet) ----------
+const ROTA_CACHE = () => "rota_cache_v1:" + eu.id;
+function lerRotaCache() { try { return JSON.parse(localStorage.getItem(ROTA_CACHE()) || "null"); } catch { return null; } }
+function comPrazo(p, ms) { return Promise.race([p, new Promise((_, r) => setTimeout(() => r(new Error("sem resposta")), ms))]); }
+async function baixarRota() {
+  const { data: cargas, error } = await comPrazo(sb.from("cargas").select("*").eq("motorista_id", eu.id).gte("data", addDias(hoje(), -7)).order("data", { ascending: false }).limit(15), 10000);
+  if (error) throw error;
+  let entregas = [];
+  if (cargas?.length) {
+    const r = await comPrazo(sb.from("entregas").select("*, clientes(*), empresas(sigla,nome)").in("carga_id", cargas.map(c => c.id)).order("ordem"), 15000);
+    if (r.error) throw r.error; entregas = r.data || [];
+  }
+  const pacote = { em: new Date().toISOString(), cargas: cargas || [], entregas };
+  try { localStorage.setItem(ROTA_CACHE(), JSON.stringify(pacote)); } catch { /* sem espaço: segue só com a memória */ }
+  return pacote;
+}
+function aplicarFila(entregas) {
+  const porId = new Map(entregas.map(e => [e.id, e]));
+  for (const it of lerFila()) {
+    if (it.tipo === "ordem") { for (const u of it.ups) if (porId.has(u.id)) porId.get(u.id).ordem = u.ordem; continue; }
+    for (const id of it.ids) { const e = porId.get(id); if (!e) continue;
+      Object.assign(e, { status: it.status, marcado_em: it.em, motivo_id: it.motivo_id, observacao: it.observacao, _naFila: true }); }
+  }
+  return entregas;
+}
 async function telaRota() {
-  const { data: cargas } = await sb.from("cargas").select("*").eq("motorista_id", eu.id).order("data", { ascending: false }).limit(15);
-  if (!cargas?.length) { tela.innerHTML = `<h1>Minha rota</h1><p class="vazio">Nenhuma carga para você ainda.</p>`; return; }
+  let pacote, offline = false;
+  if (navigator.onLine) { try { await enviarFila(); pacote = await baixarRota(); } catch (e) { console.warn(e); offline = true; } } else offline = true;
+  if (offline) pacote = lerRotaCache();
+  if (!pacote) { tela.innerHTML = `<h1>Minha rota</h1><p class="vazio">Sem internet e a rota ainda não foi baixada neste celular. Abra o app uma vez com sinal (ou Wi-Fi) antes de sair.</p>`; return; }
+  const cargas = pacote.cargas;
+  if (!cargas.length) { tela.innerHTML = `<h1>Minha rota</h1><p class="vazio">Nenhuma carga para você ainda.</p>`; return; }
   const hj = hoje();
-  let sel = telaRota.sel && cargas.find(c => c.id === telaRota.sel) || cargas.find(c => c.data === hj) || cargas[0];
+  const futuras = cargas.filter(c => c.data >= hj);
+  const sel = cargas.find(c => c.id === telaRota.sel) || futuras[futuras.length - 1] || cargas[0];
   telaRota.sel = sel.id;
-  const { data: ents } = await sb.from("entregas").select("*, clientes(*)").eq("carga_id", sel.id).order("ordem");
+  const ents = aplicarFila(pacote.entregas.filter(e => e.carga_id === sel.id).map(e => ({ ...e }))).sort((a, b) => (a.ordem ?? 9999) - (b.ordem ?? 9999));
   const fila = lerFila();
-  const paradas = agruparParadas(ents || []);
-  const feitas = paradas.filter(p => p.status !== "pendente").length;
+  const paradas = agruparParadas(ents);
+  const feitas = paradas.filter(p => ["entregue", "nao_entregue", "parcial"].includes(p.status)).length;
+  const voltar = paradas.filter(p => p.status === "retornar").length;
+  const pendFila = fila.filter(f => f.tipo !== "ordem").length;
   tela.innerHTML = `
     <div class="fila"><h1 style="flex:3">Rota de ${dataBR(sel.data)}</h1>
-      <select id="sel-carga" aria-label="Escolher carga" style="flex:1">${cargas.map(c => `<option value="${c.id}" ${c.id === sel.id ? "selected" : ""}>${dataBR(c.data)} ${esc(c.placa || "")}</option>`).join("")}</select></div>
-    <p class="sub">${feitas} de ${paradas.length} paradas marcadas${fila.length ? ` · <b>${fila.length} aguardando sinal</b>` : ""}</p>
+      ${cargas.length > 1 ? `<select id="sel-carga" aria-label="Escolher carga" style="flex:1">${cargas.map(c => `<option value="${c.id}" ${c.id === sel.id ? "selected" : ""}>${dataBR(c.data)} ${esc(c.placa || "")}</option>`).join("")}</select>` : ""}</div>
+    <p class="sub">${feitas} de ${paradas.length} paradas resolvidas${voltar ? ` · <b>${voltar} para retornar</b>` : ""}${pendFila ? ` · <b>${pendFila} marcação(ões) aguardando sinal</b>` : ""}</p>
+    <p class="pequeno">${offline ? "Sem internet: usando a lista guardada no celular" : "Lista atualizada"} (baixada em ${horaBR(pacote.em)}). As marcações são enviadas sozinhas quando o celular pega sinal ou Wi-Fi.</p>
     <div class="barra"><i style="width:${paradas.length ? feitas / paradas.length * 100 : 0}%;background:var(--ok)"></i></div>
-    <div id="paradas">${paradas.map((p, i) => cartaoParada(p, i, paradas.length, fila)).join("")}</div>`;
-  $("#sel-carga").addEventListener("change", e => { telaRota.sel = Number(e.target.value); desenhar(); });
+    <div id="paradas">${paradas.map((p, i) => cartaoParada(p, i, paradas.length)).join("")}</div>`;
+  $("#sel-carga")?.addEventListener("change", e => { telaRota.sel = Number(e.target.value); desenhar(); });
   tela.querySelectorAll("[data-acao]").forEach(b => b.addEventListener("click", () => acaoParada(b.dataset.acao, paradas[Number(b.dataset.i)], paradas, Number(b.dataset.i))));
 }
 function agruparParadas(ents) {
@@ -162,28 +216,31 @@ function agruparParadas(ents) {
   const ps = [...m.values()].sort((a, b) => a.ordem - b.ordem);
   for (const p of ps) {
     const st = new Set(p.entregas.map(e => e.status));
-    p.status = st.size === 1 ? [...st][0] : (st.has("pendente") ? "pendente" : "parcial");
+    p.status = st.size === 1 ? [...st][0] : (st.has("pendente") ? "pendente" : st.has("retornar") ? "retornar" : "parcial");
     p.valor = p.entregas.reduce((s, e) => s + Number(e.valor || 0), 0);
   }
   return ps;
 }
 function enderecoTexto(c) { return [c.endereco, c.bairro, c.cidade && `${c.cidade}/${c.uf || ""}`].filter(Boolean).join(" · "); }
-function cartaoParada(p, i, n, fila) {
-  const c = p.cliente, naFila = fila.some(f => f.ids.some(id => p.entregas.find(e => e.id === id)));
+function cartaoParada(p, i, n) {
+  const c = p.cliente, naFila = p.entregas.some(e => e._naFila);
   const mapa = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent([c.endereco, c.bairro, c.cidade, c.uf].filter(Boolean).join(", "));
   const e0 = p.entregas[0];
+  const mot = e0.motivo_id ? motivos.find(m => m.id === e0.motivo_id)?.descricao : "";
   return `<div class="cartao parada ${p.status}">
     <div class="cab"><span class="num">${i + 1}</span><div class="tit"><h3>${esc(c.nome || "Cliente")}</h3>
       <div class="end">${esc(enderecoTexto(c))} · <a href="${mapa}" target="_blank" rel="noopener">mapa</a></div></div>
       <div class="ordem"><button data-acao="sobe" data-i="${i}" aria-label="Subir" ${i === 0 ? "disabled" : ""}>↑</button> <button data-acao="desce" data-i="${i}" aria-label="Descer" ${i === n - 1 ? "disabled" : ""}>↓</button></div></div>
-    <div class="notas">${p.entregas.map(e => `NF ${esc(e.nota_k2)}`).join(", ")} · ${brl(p.valor)}</div>
-    ${p.status !== "pendente" ? `<p><span class="selo ${p.status}">${NOME_STATUS[p.status]}</span> ${horaBR(e0.marcado_em)} ${e0.observacao ? "· " + esc(e0.observacao) : ""}</p>` : ""}
-    ${naFila ? `<p class="pequeno">Marcado sem sinal: será enviado assim que o celular conectar.</p>` : ""}
+    <div class="notas">${p.entregas.map(e => `${e.empresas?.sigla ? esc(e.empresas.sigla) + " " : ""}NF ${esc(e.nota_k2)}`).join(", ")} · ${brl(p.valor)}</div>
+    ${p.status !== "pendente" ? `<p><span class="selo ${p.status}">${NOME_STATUS[p.status]}</span> ${horaBR(e0.marcado_em)}${mot ? " · " + esc(mot) : ""}${e0.observacao ? " · " + esc(e0.observacao) : ""}</p>` : ""}
+    ${naFila ? `<p class="pequeno">Guardado no celular: vai ser enviado quando tiver sinal.</p>` : ""}
+    ${p.status !== "pendente" ? `<p class="pequeno">Para corrigir, toque na opção certa.</p>` : ""}
     <div class="fila" style="margin-top:10px">
       <button class="bt ok" data-acao="entregue" data-i="${i}">Entregue</button>
+      <button class="bt ret" data-acao="retornar" data-i="${i}">Retornar</button>
       <button class="bt nao" data-acao="nao_entregue" data-i="${i}">Não entregue</button>
-      <button class="bt par" data-acao="parcial" data-i="${i}">Parcial</button>
-    </div></div>`;
+    </div>
+    <p class="pequeno" style="margin:6px 0 0"><button class="link" data-acao="parcial" data-i="${i}">Entregou só uma parte?</button></p></div>`;
 }
 function pegarGPS() {
   return new Promise(r => {
@@ -195,32 +252,35 @@ async function acaoParada(acao, p, paradas, i) {
   if (acao === "sobe" || acao === "desce") {
     const j = acao === "sobe" ? i - 1 : i + 1; if (j < 0 || j >= paradas.length) return;
     [paradas[i], paradas[j]] = [paradas[j], paradas[i]];
-    const ups = []; paradas.forEach((pp, k) => pp.entregas.forEach(e => ups.push(sb.from("entregas").update({ ordem: (k + 1) * 10 }).eq("id", e.id))));
-    await Promise.all(ups); return desenhar();
+    const ups = []; paradas.forEach((pp, k) => pp.entregas.forEach(e => ups.push({ id: e.id, ordem: (k + 1) * 10 })));
+    const f = lerFila().filter(x => x.tipo !== "ordem" || x.carga !== telaRota.sel); f.push({ tipo: "ordem", carga: telaRota.sel, ups }); gravarFila(f);
+    await enviarFila(true); return desenhar();
   }
   if (acao === "entregue") {
-    if (p.status === "entregue") return;
+    if (p.status === "entregue") { toast("Já está como entregue."); return; }
     const gps = await pegarGPS();
     return salvarParada({ ids: p.entregas.map(e => e.id), status: "entregue", motivo_id: null, observacao: null, foto: null, gps, em: new Date().toISOString() });
   }
   formularioFalha(acao, p);
 }
 function formularioFalha(status, p) {
-  const titulo = status === "parcial" ? "Entrega parcial" : "Não entregue";
+  const titulo = { parcial: "Entrega parcial", retornar: "Retornar depois", nao_entregue: "Não entregue" }[status];
+  const obsLabel = { parcial: "O que voltou?", retornar: "Observação (ex.: abre às 14h)", nao_entregue: "Observação" }[status];
   abrirModal(`<h2>${titulo}: ${esc(p.cliente.nome || "")}</h2>
     <form id="f-falha">
-      <label for="ff-mot">Motivo</label>
+      ${status === "retornar" ? `<p class="pequeno">A parada continua na rota para você passar de novo. Quando voltar, marque Entregue ou Não entregue.</p>` : ""}
+      <label for="ff-mot">Motivo${status === "nao_entregue" ? "" : " (opcional)"}</label>
       <select id="ff-mot" ${status === "nao_entregue" ? "required" : ""}><option value="">Escolha…</option>${motivos.map(m => `<option value="${m.id}" data-foto="${m.exige_foto}">${esc(m.descricao)}</option>`).join("")}</select>
-      <label for="ff-obs">${status === "parcial" ? "O que voltou?" : "Observação"}</label>
+      <label for="ff-obs">${obsLabel}</label>
       <textarea id="ff-obs" ${status === "parcial" ? "required" : ""}></textarea>
-      <label for="ff-foto">Foto <span id="ff-fobr"></span></label>
+      <label for="ff-foto">Foto <span id="ff-fobr">(opcional)</span></label>
       <input id="ff-foto" type="file" accept="image/*" capture="environment">
       <div class="prev" id="ff-prev"></div>
       <p class="erro" id="ff-msg"></p>
-      <div class="fila"><button class="bt sec" type="button" id="ff-canc">Cancelar</button><button class="bt ${status === "parcial" ? "par" : "nao"}" type="submit">Salvar</button></div>
+      <div class="fila"><button class="bt sec" type="button" id="ff-canc">Cancelar</button><button class="bt ${status === "parcial" ? "par" : status === "retornar" ? "ret" : "nao"}" type="submit">Salvar</button></div>
     </form>`);
   let foto = null;
-  const exige = () => $("#ff-mot").selectedOptions[0]?.dataset.foto === "true";
+  const exige = () => status === "nao_entregue" && $("#ff-mot").selectedOptions[0]?.dataset.foto === "true";
   $("#ff-mot").addEventListener("change", () => $("#ff-fobr").textContent = exige() ? "(obrigatória para este motivo)" : "(opcional)");
   $("#ff-canc").addEventListener("click", fecharModal);
   $("#ff-foto").addEventListener("change", async e => {
@@ -252,25 +312,25 @@ function reduzirFoto(file) {
 }
 function dataUrlParaBlob(d) { const [cab, b64] = d.split(","); const bin = atob(b64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new Blob([u], { type: cab.match(/:(.*?);/)[1] }); }
 async function gravarParada(item) {
+  if (item.tipo === "ordem") {
+    const rs = await comPrazo(Promise.all(item.ups.map(u => sb.from("entregas").update({ ordem: u.ordem }).eq("id", u.id))), 20000);
+    const er = rs.find(r => r.error); if (er) throw er.error; return;
+  }
   let foto_path = null;
   if (item.foto) {
     foto_path = `${item.ids[0]}/${Date.parse(item.em)}.jpg`;
-    const { error } = await sb.storage.from(CONFIG.bucket).upload(foto_path, dataUrlParaBlob(item.foto), { contentType: "image/jpeg", upsert: true });
+    const { error } = await comPrazo(sb.storage.from(CONFIG.bucket).upload(foto_path, dataUrlParaBlob(item.foto), { contentType: "image/jpeg", upsert: true }), 30000);
     if (error) throw error;
   }
   const dados = { status: item.status, marcado_em: item.em, motivo_id: item.motivo_id, observacao: item.observacao, latitude: item.gps?.lat ?? null, longitude: item.gps?.lng ?? null };
   if (foto_path) dados.foto_path = foto_path;
-  const { error } = await sb.from("entregas").update(dados).in("id", item.ids);
+  const { error } = await comPrazo(sb.from("entregas").update(dados).in("id", item.ids), 15000);
   if (error) throw error;
 }
 async function salvarParada(item) {
-  try {
-    if (!navigator.onLine) throw new Error("sem sinal");
-    await gravarParada(item); toast(NOME_STATUS[item.status] + " registrado.");
-  } catch (e) {
-    console.warn(e); const f = lerFila(); f.push(item); gravarFila(f);
-    toast("Sem sinal: a marcação ficou guardada no celular e vai ser enviada depois.", 6000);
-  }
+  const f = lerFila(); f.push(item); gravarFila(f);
+  const enviadas = await enviarFila(true);
+  toast(enviadas ? NOME_STATUS[item.status] + " registrado." : "Sem sinal: ficou guardado no celular e vai ser enviado sozinho quando tiver sinal.", enviadas ? 3500 : 6000);
   desenhar();
 }
 
@@ -368,7 +428,7 @@ async function telaPainel() {
     <h2>Por viagem</h2>
     ${[...porCarga.values()].sort((a, b) => b.c.data.localeCompare(a.c.data)).map(({ c, l: le }) => { const n = le.length, k = s => le.filter(e => e.status === s).length; return `<div class="cartao"><b>${dataBR(c.data)} · ${esc(c.placa || "")}</b> · ${esc(nomeP(c.motorista_id))} <span class="pequeno">· ${n} notas</span>
       <div class="barra"><i style="width:${k("entregue") / n * 100}%;background:var(--ok)"></i><i style="width:${k("parcial") / n * 100}%;background:var(--par)"></i><i style="width:${k("nao_entregue") / n * 100}%;background:var(--nao)"></i></div>
-      <span class="pequeno">${k("entregue")} entregues · ${k("parcial")} parciais · ${k("nao_entregue")} não entregues · ${k("pendente")} pendentes</span></div>`; }).join("") || `<p class="vazio">Nenhuma viagem no período.</p>`}
+      <span class="pequeno">${k("entregue")} entregues · ${k("parcial")} parciais · ${k("nao_entregue")} não entregues${k("retornar") ? ` · ${k("retornar")} para retornar` : ""} · ${k("pendente")} pendentes</span></div>`; }).join("") || `<p class="vazio">Nenhuma viagem no período.</p>`}
     ${Object.keys(motivosCont).length ? `<h2>Motivos</h2>${Object.entries(motivosCont).sort((a, b) => b[1] - a[1]).map(([m, n]) => `<div class="fila"><span style="flex:2">${esc(m)}</span><span style="flex:3"><span class="barra" style="display:block"><i style="width:${n / Math.max(...Object.values(motivosCont)) * 100}%;background:var(--nao)"></i></span></span><b style="flex:0 0 30px">${n}</b></div>`).join("")}` : ""}
     <h2>Não entregues e parciais</h2>
     <div class="scroll"><table><thead><tr><th>Quando</th><th>Cliente</th><th>NF</th><th>Motivo</th><th class="esconde-cel">Vendedor agiu?</th><th class="v">Valor</th></tr></thead><tbody>
@@ -670,4 +730,5 @@ sb.auth.onAuthStateChange((ev) => {
   else if (ev === "SIGNED_IN" && !eu) iniciar();
 });
 iniciar();
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(e => console.warn(e));
 }
