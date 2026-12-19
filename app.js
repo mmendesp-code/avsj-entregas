@@ -568,7 +568,7 @@ async function telaMontar() {
   const f = (id, k) => $(id).addEventListener("change", e => { st[k] = e.target.value; desenhar(); });
   f("#m-de", "de"); f("#m-ate", "ate"); f("#m-cid", "cidade"); f("#m-emp", "empresa");
   $("#m-viagem").addEventListener("change", e => st.viagem = e.target.value);
-  tela.querySelectorAll("[data-id]").forEach(c => c.addEventListener("change", () => { const id = Number(c.dataset.id); c.checked ? st.marcadas.add(id) : st.marcadas.delete(id);
+  tela.querySelectorAll("[data-id]").forEach(c => c.addEventListener("change", () => { const id = Number(c.dataset.id); c.checked ? st.marcadas.add(id) : st.marcadas.delete(id); const t = $("#m-tudo"); t.checked = vis.every(e => st.marcadas.has(e.id)); t.indeterminate = !t.checked && vis.some(e => st.marcadas.has(e.id));
     const m = todas.filter(e => st.marcadas.has(e.id)); $("#m-res").textContent = `${m.length} notas · ${new Set(m.map(e => e.cliente_id)).size} clientes · ${num(soma(m, "volumes"))} vol. · ${num(soma(m, "peso_kg"), 1)} kg · ${brl(soma(m, "valor"))}`; }));
   const tudo = $("#m-tudo"); tudo.indeterminate = vis.some(e => st.marcadas.has(e.id)) && !tudo.checked;
   tudo.addEventListener("change", () => { vis.forEach(e => tudo.checked ? st.marcadas.add(e.id) : st.marcadas.delete(e.id)); desenhar(); });
