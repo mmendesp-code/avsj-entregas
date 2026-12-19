@@ -386,17 +386,17 @@ async function telaPainel() {
 // ---------- Romaneio de carga (gestores) ----------
 const num = (v, d = 0) => Number(v || 0).toLocaleString("pt-BR", { minimumFractionDigits: d, maximumFractionDigits: d });
 async function telaRomaneio() {
-  const st = telaRomaneio.f || (telaRomaneio.f = { data: hoje(), carga: null });
+  const st = telaRomaneio.f || (telaRomaneio.f = { carga: null });
   const [{ data: cargas }, { data: pessoas }] = await Promise.all([
-    sb.from("cargas").select("*").eq("data", st.data).order("id"),
+    sb.from("cargas").select("*").gte("data", addDias(hoje(), -30)).order("data", { ascending: false }).order("id", { ascending: false }),
     sb.from("pessoas").select("id,nome,papel,ativo")]);
   const { data: veiculos } = await sb.from("veiculos").select("placa,descricao").eq("ativo", true).order("placa");
   const nomeP = id => pessoas?.find(x => x.id === id)?.nome || "sem motorista";
   if (!cargas?.length) {
-    tela.innerHTML = `<h1>Romaneio de carga</h1><div class="fila sem-impr"><label style="flex:0 0 auto;margin:0">Viagem de</label><input type="date" id="r-data" value="${st.data}"></div><p class="vazio">Nenhuma viagem nessa data.</p>`;
-    $("#r-data").addEventListener("change", e => { st.data = e.target.value; st.carga = null; desenhar(); }); return;
+    tela.innerHTML = `<h1>Romaneio de carga</h1><p class="vazio">Nenhuma carga nos últimos 30 dias. Monte uma em <b>Montar carga</b>.</p>`; return;
   }
-  const carga = cargas.find(c => c.id === st.carga) || cargas[0]; st.carga = carga.id;
+  const futuras = cargas.filter(c => c.data >= hoje());
+  const carga = cargas.find(c => c.id === st.carga) || futuras[futuras.length - 1] || cargas[0]; st.carga = carga.id;
   const { data: ents } = await sb.from("entregas").select("*, clientes(*), empresas(codigo,nome,sigla), entrega_itens(*)").eq("carga_id", carga.id).order("ordem");
   const l = ents || [];
   const paradas = agruparParadas(l);
@@ -411,11 +411,13 @@ async function telaRomaneio() {
   const listaItens = [...itens.values()].sort((a, b) => (a.emp + a.descricao).localeCompare(b.emp + b.descricao));
   const semItens = l.filter(e => !(e.entrega_itens || []).length).length;
   tela.innerHTML = `
-    <div class="fila sem-impr"><label style="flex:0 0 auto;margin:0">Viagem de</label><input type="date" id="r-data" value="${st.data}">
-      <select id="r-carga">${cargas.map((c, i) => `<option value="${c.id}" ${c.id === carga.id ? "selected" : ""}>Carga ${i + 1} · ${esc(c.placa || "sem veículo")} · ${esc(c.motorista_id ? nomeP(c.motorista_id) : "sem motorista")}</option>`).join("")}</select>
-      <input id="r-vei" list="r-veis" value="${esc(carga.placa || "")}" placeholder="Veículo (placa)" aria-label="Veículo" autocapitalize="characters" style="max-width:11em"><datalist id="r-veis">${(veiculos || []).map(v => `<option value="${esc(v.placa)}">${esc(v.descricao || "")}</option>`).join("")}</datalist>
-      <select id="r-mot" aria-label="Motorista desta viagem"><option value="">Motorista: escolher</option>${(pessoas || []).filter(x => x.papel === "motorista" && (x.ativo || x.id === carga.motorista_id)).map(x => `<option value="${x.id}" ${x.id === carga.motorista_id ? "selected" : ""}>Motorista: ${esc(x.nome)}</option>`).join("")}</select>
-      <button class="bt" id="r-imp">Imprimir</button></div>
+    <div class="cartao sem-impr"><div class="fila" style="flex-wrap:wrap;align-items:flex-end">
+      <div style="flex:2 1 16em"><label for="r-carga">Carga</label><select id="r-carga">${cargas.map(c => `<option value="${c.id}" ${c.id === carga.id ? "selected" : ""}>${dataBR(c.data)} · ${esc(c.regiao || "carga " + c.id)} · ${esc(c.placa || "sem veículo")} · ${esc(c.motorista_id ? nomeP(c.motorista_id) : "sem motorista")}</option>`).join("")}</select></div>
+      <div style="flex:1 1 9em"><label for="r-vei">Veículo</label><select id="r-vei"><option value="">Escolher…</option>${[...new Set([...(veiculos || []).map(v => v.placa), carga.placa].filter(Boolean))].map(pl => `<option value="${esc(pl)}" ${pl === carga.placa ? "selected" : ""}>${esc(pl)}${(veiculos || []).find(v => v.placa === pl)?.descricao ? " · " + esc(veiculos.find(v => v.placa === pl).descricao) : ""}</option>`).join("")}<option value="+">+ cadastrar placa</option></select>
+        <input id="r-vei-nova" placeholder="placa nova, ex.: ABC1D23" autocapitalize="characters" hidden></div>
+      <div style="flex:1 1 10em"><label for="r-mot">Motorista</label><select id="r-mot"><option value="">Escolher…</option>${(pessoas || []).filter(x => x.papel === "motorista" && (x.ativo || x.id === carga.motorista_id)).map(x => `<option value="${x.id}" ${x.id === carga.motorista_id ? "selected" : ""}>${esc(x.nome)}</option>`).join("")}</select></div>
+      <div style="flex:0 0 auto"><button class="bt" id="r-imp">Imprimir</button></div></div>
+      ${(pessoas || []).some(x => x.papel === "motorista" && x.ativo) ? "" : `<p class="pequeno">Nenhum motorista cadastrado: cadastre em Pessoas.</p>`}</div>
     <h1>Romaneio de carga · ${dataBR(carga.data)}</h1>
     <p class="sub">Veículo ${esc(carga.placa || "—")} · Motorista ${esc(carga.motorista_id ? nomeP(carga.motorista_id) : "—")} · ${esc(carga.regiao || "")}</p>
     <div class="scroll"><table><thead><tr><th>Empresa</th><th class="v">Paradas</th><th class="v">Notas</th><th class="v">Volumes</th><th class="v">Peso (kg)</th><th class="v">Valor</th></tr></thead><tbody>
@@ -433,13 +435,14 @@ async function telaRomaneio() {
     </tbody></table></div>
     <p class="pequeno">Gerado em ${new Date().toLocaleString("pt-BR")}. Clientes comuns às duas empresas aparecem numa parada só, com as notas de cada empresa separadas.</p>
     <p class="sem-impr"><button class="link" id="r-desf">Desfazer esta carga (as notas voltam para Montar carga)</button></p>`;
-  $("#r-data").addEventListener("change", e => { st.data = e.target.value; st.carga = null; desenhar(); });
   $("#r-carga").addEventListener("change", e => { st.carga = Number(e.target.value); desenhar(); });
   $("#r-imp").addEventListener("click", () => window.print());
-  $("#r-vei").addEventListener("change", async e => { const placa = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "") || null;
+  const salvarVeiculo = async valor => { const placa = valor.toUpperCase().replace(/[^A-Z0-9]/g, "") || null;
     if (placa && !/^[A-Z0-9]{5,8}$/.test(placa)) { toast("Placa inválida."); return; }
     if (placa && !(veiculos || []).some(v => v.placa === placa)) { const r = await sb.from("veiculos").insert({ placa }); if (r.error) { toast("Não consegui cadastrar o veículo: " + r.error.message); return; } }
-    const { error } = await sb.from("cargas").update({ placa }).eq("id", carga.id); if (error) { toast("Erro: " + error.message); return; } toast("Veículo da carga salvo."); desenhar(); });
+    const { error } = await sb.from("cargas").update({ placa }).eq("id", carga.id); if (error) { toast("Erro: " + error.message); return; } toast("Veículo da carga salvo."); desenhar(); };
+  $("#r-vei").addEventListener("change", e => { if (e.target.value === "+") { const n = $("#r-vei-nova"); n.hidden = false; n.focus(); return; } salvarVeiculo(e.target.value); });
+  $("#r-vei-nova").addEventListener("change", e => salvarVeiculo(e.target.value));
   $("#r-desf").addEventListener("click", async () => {
     if (l.some(e => e.status !== "pendente")) { toast("O motorista já marcou entregas nesta carga; não dá para desfazer."); return; }
     const { error } = await sb.from("cargas").delete().eq("id", carga.id); if (error) { toast("Erro: " + error.message); return; }

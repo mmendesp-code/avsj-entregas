@@ -46,7 +46,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 table{border-collapse:collapse;width:100%;font-size:15px}
 th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--linha);vertical-align:top}
 th{font-size:13px;color:var(--mut);font-weight:600}
-td.v{text-align:right;white-space:nowrap}
+td.v,th.v{text-align:right;white-space:nowrap}
 .foto{width:96px;height:96px;object-fit:cover;border-radius:10px;border:1px solid var(--linha);cursor:pointer}
 #modal{position:fixed;inset:0;background:#0008;display:flex;align-items:flex-end;justify-content:center;z-index:20}
 #modal .caixa{background:var(--bg);width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:18px}
