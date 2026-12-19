@@ -704,7 +704,7 @@ async function telaMontar() {
 async function telaPessoas() {
   const [{ data: ps }, { data: pe }] = await Promise.all([sb.from("pessoas").select("*").order("papel").order("nome"), sb.from("pessoa_empresas").select("*")]);
   const empDe = id => (pe || []).filter(x => x.pessoa_id === id).map(x => empresas.find(e => e.id === x.empresa_id)?.nome).join(", ");
-  tela.innerHTML = `<h1>Pessoas</h1><p class="sub">Quem usa o app. A pessoa entra com o e-mail cadastrado aqui ("Primeiro acesso" na tela de entrada).</p>
+  tela.innerHTML = `<h1>Pessoas</h1><p class="sub">Quem usa o app. A pessoa entra com o usuário e a senha criados aqui, ou com o e-mail cadastrado ("Primeiro acesso" na tela de entrada).</p>
     <button class="bt" id="pp-novo">Cadastrar pessoa</button>
     <div class="scroll"><table><thead><tr><th>Nome</th><th>Papel</th><th class="esconde-cel">E-mail</th><th>Empresas</th><th>Avisos</th><th></th></tr></thead><tbody>
     ${(ps || []).map((p, i) => `<tr><td>${esc(p.nome)}${p.nome_k2 ? `<div class="pequeno">na nota: ${esc(p.nome_k2)}</div>` : ""}${p.placa ? `<div class="pequeno">placa ${esc(p.placa)}</div>` : ""}${p.ativo ? "" : ` <span class="pequeno">(inativo)</span>`}</td><td>${NOME_PAPEL[p.papel]}</td><td class="esconde-cel">${esc(p.usuario ? "" : (p.email || ""))}${p.usuario ? `<div class="pequeno">usuário: ${esc(p.usuario)}</div>` : ""}${p.auth_user_id ? "" : `<div class="pequeno">sem acesso ainda</div>`}</td><td>${esc(empDe(p.id))}</td><td>${p.recebe_avisos ? "Sim" : "Não"}</td><td><button class="link" data-ed="${i}">editar</button></td></tr>`).join("")}
@@ -716,8 +716,8 @@ function formPessoa(p, emps) {
   p = p || { papel: "vendedor", ativo: true, recebe_avisos: true, aviso_app: true };
   abrirModal(`<h2>${p.id ? "Editar" : "Cadastrar"} pessoa</h2><form id="f-p">
     <label for="fp-nome">Nome</label><input id="fp-nome" required value="${esc(p.nome || "")}">
-    <label for="fp-email">E-mail de acesso <span class="pequeno">(motorista sem e-mail: deixe em branco e crie usuário e senha abaixo)</span></label><input id="fp-email" type="email" value="${esc(p.usuario ? "" : (p.email || ""))}">
-    ${p.id ? `<div class="cartao"><b>Acesso sem e-mail</b><p class="pequeno">${p.usuario ? `Usuário atual: <b>${esc(p.usuario)}</b>. Para trocar a senha, escreva a nova e toque em Salvar acesso.` : "Para quem não tem e-mail, como o motorista. A pessoa entra com o usuário no lugar do e-mail."}</p>
+    <label for="fp-email">E-mail de acesso <span class="pequeno">(opcional: quem não tem e-mail entra com usuário e senha, criados abaixo)</span></label><input id="fp-email" type="email" value="${esc(p.usuario ? "" : (p.email || ""))}">
+    ${p.id ? `<div class="cartao"><b>Acesso sem e-mail</b><p class="pequeno">${p.usuario ? `Usuário atual: <b>${esc(p.usuario)}</b>. Para trocar a senha, escreva a nova e toque em Salvar acesso.` : "Para quem não tem e-mail ou para teste. A pessoa entra com o usuário no lugar do e-mail."}</p>
       <div class="fila"><input id="fp-usu" placeholder="usuário, ex.: roni" value="${esc(p.usuario || "")}" autocapitalize="none"><input id="fp-pin" type="text" placeholder="senha (6 ou mais)" autocomplete="off"></div>
       <p><button class="bt sec" type="button" id="fp-acesso">Salvar acesso</button></p></div>` : `<p class="pequeno">Para criar usuário e senha sem e-mail, salve a pessoa e depois abra "editar".</p>`}
     <label for="fp-papel">Papel</label><select id="fp-papel">${Object.entries(NOME_PAPEL).map(([k, v]) => `<option value="${k}" ${p.papel === k ? "selected" : ""}>${v}</option>`).join("")}</select>
@@ -740,7 +740,6 @@ function formPessoa(p, emps) {
   $("#f-p").addEventListener("submit", async e => {
     e.preventDefault();
     const emailDig = $("#fp-email").value.trim().toLowerCase();
-    if (!emailDig && !p.usuario && $("#fp-papel").value !== "motorista") { $("#fp-msg").textContent = "Escreva o e-mail de acesso."; return; }
     const dados = { nome: $("#fp-nome").value.trim(), email: p.usuario && !emailDig ? p.email : (emailDig || null), papel: $("#fp-papel").value, nome_k2: $("#fp-k2").value.trim().toUpperCase() || null, telefone: $("#fp-tel").value.trim() || null, placa: $("#fp-placa").value.trim().toUpperCase().replace(/[^A-Z0-9]/g, "") || null, recebe_avisos: $("#fp-av").checked, ativo: $("#fp-at").checked };
     const { data: mesmo } = dados.email ? await sb.from("pessoas").select("id,nome").ilike("email", dados.email) : { data: [] };
     const outro = (mesmo || []).find(x => x.id !== p.id);
