@@ -559,7 +559,7 @@ async function telaMontar() {
       <div><label for="m-emp">Empresa</label><select id="m-emp"><option value="">Todas</option>${empresas.filter(x => minhasEmpresas.includes(x.id)).map(x => `<option value="${x.id}" ${String(x.id) === st.empresa ? "selected" : ""}>${esc(sigla(x))}</option>`).join("")}</select></div>
     </div></div>
     <p class="pequeno"><button class="link" id="m-todas">marcar as ${vis.length} da lista</button> · <button class="link" id="m-nenhuma">desmarcar tudo</button></p>
-    <div class="scroll"><table><thead><tr><th></th><th>Emp.</th><th>Emissão</th><th>NF</th><th>Cliente</th><th>Cidade</th><th class="v">Valor</th></tr></thead><tbody>
+    <div class="scroll"><table><thead><tr><th><input type="checkbox" id="m-tudo" title="Marcar ou desmarcar todas da lista" aria-label="Marcar ou desmarcar todas da lista" ${vis.length && vis.every(e => st.marcadas.has(e.id)) ? "checked" : ""} ${vis.length ? "" : "disabled"}></th><th>Emp.</th><th>Emissão</th><th>NF</th><th>Cliente</th><th>Cidade</th><th class="v">Valor</th></tr></thead><tbody>
     ${vis.map(e => `<tr><td><input type="checkbox" data-id="${e.id}" ${st.marcadas.has(e.id) ? "checked" : ""} aria-label="Incluir NF ${esc(e.nota_k2)}"></td><td><b>${esc(sigla(e.empresas))}</b></td><td>${dataBR(e.emissao)}</td><td>${esc(e.nota_k2)}</td><td>${esc(e.clientes?.nome)}<div class="pequeno">${esc(e.clientes?.bairro || "")}</div></td><td>${esc(e.clientes?.cidade || "")}/${esc(e.clientes?.uf || "")}</td><td class="v">${brl(e.valor)}</td></tr>`).join("") || `<tr><td colspan="7" class="vazio">Nenhuma nota aguardando carga${todas.length ? " com esses filtros" : ". Importe os XMLs em Importar notas"}.</td></tr>`}
     </tbody></table></div>
     <div class="cartao"><b>Marcadas:</b> <span id="m-res">${resumo}</span>
@@ -570,6 +570,8 @@ async function telaMontar() {
   $("#m-viagem").addEventListener("change", e => st.viagem = e.target.value);
   tela.querySelectorAll("[data-id]").forEach(c => c.addEventListener("change", () => { const id = Number(c.dataset.id); c.checked ? st.marcadas.add(id) : st.marcadas.delete(id);
     const m = todas.filter(e => st.marcadas.has(e.id)); $("#m-res").textContent = `${m.length} notas · ${new Set(m.map(e => e.cliente_id)).size} clientes · ${num(soma(m, "volumes"))} vol. · ${num(soma(m, "peso_kg"), 1)} kg · ${brl(soma(m, "valor"))}`; }));
+  const tudo = $("#m-tudo"); tudo.indeterminate = vis.some(e => st.marcadas.has(e.id)) && !tudo.checked;
+  tudo.addEventListener("change", () => { vis.forEach(e => tudo.checked ? st.marcadas.add(e.id) : st.marcadas.delete(e.id)); desenhar(); });
   $("#m-todas").addEventListener("click", () => { vis.forEach(e => st.marcadas.add(e.id)); desenhar(); });
   $("#m-nenhuma").addEventListener("click", () => { st.marcadas.clear(); desenhar(); });
   $("#m-ok").addEventListener("click", async ev => {
