@@ -389,7 +389,7 @@ async function telaRomaneio() {
   const st = telaRomaneio.f || (telaRomaneio.f = { data: hoje(), carga: null });
   const [{ data: cargas }, { data: pessoas }] = await Promise.all([
     sb.from("cargas").select("*").gte("data", addDias(st.data, -0)).lte("data", st.data).order("placa"),
-    sb.from("pessoas").select("id,nome")]);
+    sb.from("pessoas").select("id,nome,papel,ativo")]);
   const nomeP = id => pessoas?.find(x => x.id === id)?.nome || "sem motorista";
   if (!cargas?.length) {
     tela.innerHTML = `<h1>Romaneio de carga</h1><div class="fila sem-impr"><label style="flex:0 0 auto;margin:0">Viagem de</label><input type="date" id="r-data" value="${st.data}"></div><p class="vazio">Nenhuma viagem nessa data.</p>`;
@@ -412,6 +412,7 @@ async function telaRomaneio() {
   tela.innerHTML = `
     <div class="fila sem-impr"><label style="flex:0 0 auto;margin:0">Viagem de</label><input type="date" id="r-data" value="${st.data}">
       <select id="r-carga">${cargas.map(c => `<option value="${c.id}" ${c.id === carga.id ? "selected" : ""}>${esc(c.placa || "sem placa")} · ${esc(nomeP(c.motorista_id))}</option>`).join("")}</select>
+      <select id="r-mot" aria-label="Motorista desta viagem"><option value="">Motorista: definir</option>${(pessoas || []).filter(x => x.papel === "motorista" && (x.ativo || x.id === carga.motorista_id)).map(x => `<option value="${x.id}" ${x.id === carga.motorista_id ? "selected" : ""}>Motorista: ${esc(x.nome)}</option>`).join("")}</select>
       <button class="bt" id="r-imp">Imprimir</button></div>
     <h1>Romaneio de carga · ${dataBR(carga.data)}</h1>
     <p class="sub">Placa ${esc(carga.placa || "—")} · Motorista ${esc(nomeP(carga.motorista_id))} · ${esc(carga.regiao || "")}</p>
@@ -432,6 +433,8 @@ async function telaRomaneio() {
   $("#r-data").addEventListener("change", e => { st.data = e.target.value; st.carga = null; desenhar(); });
   $("#r-carga").addEventListener("change", e => { st.carga = Number(e.target.value); desenhar(); });
   $("#r-imp").addEventListener("click", () => window.print());
+  $("#r-mot").addEventListener("change", async e => { const { error } = await sb.from("cargas").update({ motorista_id: e.target.value || null }).eq("id", carga.id);
+    if (error) { toast("Não consegui trocar o motorista: " + error.message); return; } toast("Motorista da viagem trocado."); desenhar(); });
 }
 
 // ---------- Importar XMLs (gestores) ----------
@@ -494,7 +497,8 @@ async function telaImportar() {
     $("#imp-prev").innerHTML = `${erros.length ? `<div class="cartao"><b>Fora da importação (${erros.length})</b><p class="pequeno">${erros.map(esc).join("<br>")}</p></div>` : ""}
       ${gs.map(([placa, l], i) => { const padrao = (mots || []).find(m => norm(m.placa) === norm(placa))?.id || ult?.find(c => c.placa === placa)?.motorista_id || "";
         const ultEmi = l.map(n => n.emissao).sort().pop(); const dias = (mots || []).find(m => norm(m.placa) === norm(placa))?.dias_viagem;
-        return `<div class="cartao"><b>Caminhão ${esc(placa)}</b>
+        return `<div class="cartao"><b>Notas com placa ${esc(placa)}</b>
+        <div class="fila"><div><label for="imp-placa-${i}">Caminhão (placa)</label><input id="imp-placa-${i}" data-placa="${i}" list="imp-placas" value="${esc(placa === "sem placa" ? "" : placa)}" placeholder="placa do caminhão" autocapitalize="characters"></div></div>
         <div class="fila"><div><label for="imp-data-${i}">Data da viagem</label><input type="date" id="imp-data-${i}" value="${proximaViagem(ultEmi, dias)}">${dias?.length ? `<div class="pequeno">viagens: ${dias.map(d => DIAS_SEM[d]).join(" e ")}; feriado? troque a data</div>` : ""}</div>
         <div><label for="imp-mot-${i}">Motorista</label><select id="imp-mot-${i}" data-mot="${i}"><option value="">${mots?.length ? "Escolha o motorista…" : "Nenhum motorista cadastrado"}</option><option value="-" ${padrao ? "" : (mots?.length ? "" : "selected")}>Definir depois</option>${(mots || []).map(m => `<option value="${m.id}" ${m.id === padrao ? "selected" : ""}>${esc(m.nome)}</option>`).join("")}</select></div></div>
         <p class="pequeno"><button class="link" type="button" data-todas="${i}">marcar todas</button> · <button class="link" type="button" data-nenhuma="${i}">desmarcar todas</button> · <span id="imp-soma-${i}"></span></p>
@@ -502,11 +506,16 @@ async function telaImportar() {
         ${l.map((n, j) => { const marcada = n.ja ? (n.ja.status === "pendente" ? "" : "disabled") : "checked";
           return `<tr><td><input type="checkbox" data-g="${i}" data-n="${j}" ${marcada} aria-label="Incluir NF ${esc(n.nNF)}"></td><td>${dataBR(n.emissao)}</td><td>${esc(n.empresa.nome)}</td><td>${esc(n.nNF)}</td><td>${esc(n.nome)}<div class="pequeno">${esc(n.cidade)}/${esc(n.uf)}</div></td><td>${brl(n.valor)}</td><td class="pequeno">${n.ja ? `viagem ${dataBR(n.ja.cargas?.data)}${n.ja.status === "pendente" ? "<br>marque para mudar de viagem" : "<br>já marcada pelo motorista"}` : "nova"}</td></tr>`; }).join("")}
         </tbody></table></div></div>`; }).join("")}
+      <datalist id="imp-placas">${[...new Set([...(mots || []).map(m => m.placa), ...(ult || []).map(c => c.placa)].filter(Boolean))].map(x => `<option value="${esc(x)}">`).join("")}</datalist>
+      ${gs.length > 1 ? `<p class="pequeno">Notas sem placa ou com placa diferente (ex.: Santa Massa) entram na mesma carga se você puser a mesma placa e a mesma data.</p>` : ""}
       ${gs.length && !mots?.length ? `<p class="pequeno">Nenhum motorista cadastrado ainda. Cadastre em <b>Pessoas</b> com a placa do caminhão (as notas trazem só a placa, não o nome do motorista) e o app passa a escolher sozinho. Pode importar agora e definir o motorista depois.</p>` : ""}
       ${gs.length ? `<p class="erro" id="imp-msg"></p><button class="bt" id="imp-ok">Montar a carga</button>` : `<p class="vazio">Nenhuma nota válida.</p>`}`;
     const somar = i => { const sel = gs[i][1].filter((_, j) => tela.querySelector(`[data-g="${i}"][data-n="${j}"]`).checked);
       $(`#imp-soma-${i}`).textContent = `${sel.length} notas marcadas · ${new Set(sel.map(n => n.destDoc)).size} clientes · ${brl(sel.reduce((s, n) => s + n.valor, 0))}`; };
     gs.forEach((_, i) => somar(i));
+    tela.querySelectorAll("[data-placa]").forEach(inp => inp.addEventListener("change", () => { const i = inp.dataset.placa; inp.value = norm(inp.value);
+      const m = (mots || []).find(x => norm(x.placa) === inp.value); const ultEmi = gs[i][1].map(n => n.emissao).sort().pop();
+      $(`#imp-data-${i}`).value = proximaViagem(ultEmi, m?.dias_viagem); if (m) $(`#imp-mot-${i}`).value = m.id; }));
     tela.querySelectorAll("[data-g]").forEach(c => c.addEventListener("change", () => somar(Number(c.dataset.g))));
     tela.querySelectorAll("[data-todas],[data-nenhuma]").forEach(b => b.addEventListener("click", () => { const i = b.dataset.todas ?? b.dataset.nenhuma;
       tela.querySelectorAll(`[data-g="${i}"]:not(:disabled)`).forEach(c => c.checked = b.dataset.todas != null); somar(Number(i)); }));
@@ -517,10 +526,11 @@ async function telaImportar() {
         const [placa, l] = gs[i];
         const sel = l.filter((_, j) => tela.querySelector(`[data-g="${i}"][data-n="${j}"]`).checked);
         if (!sel.length) continue;
-        const data = $(`#imp-data-${i}`).value, mot = $(`#imp-mot-${i}`).value;
+        const data = $(`#imp-data-${i}`).value, mot = $(`#imp-mot-${i}`).value; const placaEsc = norm($(`#imp-placa-${i}`).value) || "sem placa";
         if (!data) { msg.textContent = `Escolha a data da viagem do caminhão ${placa}.`; return; }
         if (!mot) { msg.textContent = `Escolha o motorista do caminhão ${placa} (ou "Definir depois").`; return; }
-        cargasEsc.push({ data, placa, motorista: mot, notas: sel });
+        const mesma = cargasEsc.find(c => c.data === data && c.placa === placaEsc);
+        if (mesma) { mesma.notas.push(...sel); if (mot !== "-") mesma.motorista = mot; } else cargasEsc.push({ data, placa: placaEsc, motorista: mot, notas: sel });
       }
       if (!cargasEsc.length) { msg.textContent = "Nenhuma nota marcada."; return; }
       btn.disabled = true; btn.textContent = "Montando…";
