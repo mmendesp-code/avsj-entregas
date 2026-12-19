@@ -129,7 +129,7 @@ async function iniciar() {
 
 function abasDoPapel() {
   if (eu.papel === "motorista") return [["rota", "Minha rota"]];
-  if (eu.papel === "vendedor") return [["avisos", "Avisos"], ["clientes", "Entregas dos meus clientes"], ["conta", "Minha conta"]];
+  if (eu.papel === "vendedor") return [["clientes", "Entregas"], ["avisos", "Avisos"], ["conta", "Minha conta"]];
   return [["painel", "Painel"], ["importar", "Importar notas"], ["montar", "Montar carga"], ["romaneio", "Romaneio"], ["avisos", "Avisos"], ["pessoas", "Pessoas"], ["conta", "Minha conta"]];
 }
 async function montarAbas() {
@@ -351,11 +351,11 @@ async function telaAvisos() {
       return `<div class="cartao aviso ${a.situacao === "lido" ? "lido" : ""}">
         <div class="fila" style="align-items:flex-start"><div style="flex:3"><b>${esc(c.nome)}</b> <span class="selo ${e.status}">${NOME_STATUS[e.status] || ""}</span>
         <div class="end">${esc(enderecoTexto(c))}</div>
-        <div class="notas">${esc(e.empresas?.nome || "")} · NF ${esc(e.nota_k2)} · ${brl(e.valor)} · viagem ${dataBR(e.cargas?.data)} · ${horaBR(e.marcado_em)}</div>
+        <div class="notas">${esc(e.empresas?.nome || "")} · NF ${esc(e.nota_k2)} · ${brl(e.valor)} · viagem ${dataBR(e.cargas?.data)} · ${horaBR(e.marcado_em)}${eu.papel === "vendedor" ? "" : e.vendedor_nota ? " · vendedor " + esc(e.vendedor_nota) : ""}</div>
         <p>Motivo: <b>${esc(e.motivos?.descricao || "não informado")}</b>${e.observacao ? `<br>${esc(e.observacao)}` : ""}</p>
-        ${ac.length ? `<p class="pequeno">${ac.map(x => `${horaBR(x.criado_em)}: ${NOME_ACAO[x.tipo]}${x.nova_data ? " para " + dataBR(x.nova_data) : ""}${x.descricao ? " · " + esc(x.descricao) : ""}`).join("<br>")}</p>` : `<p class="pequeno">Nenhuma ação do vendedor ainda.</p>`}
+        ${ac.length ? `<p class="pequeno">${ac.map(x => `${horaBR(x.criado_em)}: ${NOME_ACAO[x.tipo]}${x.nova_data ? " para " + dataBR(x.nova_data) : ""}${x.descricao ? " · " + esc(x.descricao) : ""}`).join("<br>")}</p>` : ""}
         </div>${fotos[i] ? `<img class="foto" alt="Foto do local" src="${fotos[i]}" data-grande="${i}">` : ""}</div>
-        <div class="fila">${eu.papel === "vendedor" ? `<button class="bt" data-acao-v="${i}">Registrar o que fiz</button>` : ""}
+        <div class="fila">
         ${a.situacao !== "lido" ? `<button class="bt sec" data-lido="${a.id}">Marcar como lido</button>` : ""}</div></div>`;
     }).join("") : `<p class="vazio">Nenhum aviso.</p>`}`;
   $("#b-notif")?.addEventListener("click", async () => { await Notification.requestPermission(); desenhar(); });
@@ -380,17 +380,61 @@ function formularioAcao(a) {
   });
 }
 
-// ---------- Vendedor: entregas dos meus clientes ----------
+// ---------- Vendedor: entregas dos meus clientes (só consulta) ----------
 async function telaClientesVendedor() {
-  const de = telaClientesVendedor.de || addDias(hoje(), -7);
-  const { data } = await sb.from("entregas").select("*, clientes(nome,cidade,uf,bairro), cargas!inner(data,placa), empresas(nome), motivos(descricao)").gte("cargas.data", de).order("criado_em", { ascending: false }).limit(300);
-  const l = data || [];
+  const st = telaClientesVendedor.f || (telaClientesVendedor.f = { de: addDias(hoje(), -15), ate: hoje(), sit: "", emp: "", busca: "" });
+  const { data } = await sb.from("entregas").select("*, clientes(nome,cidade,uf,bairro,endereco,cnpj), cargas(data,placa), empresas(nome,sigla), motivos(descricao)")
+    .gte("emissao", st.de).lte("emissao", st.ate).order("emissao", { ascending: false }).limit(1000);
+  const todas = (data || []).map(e => ({ ...e, sit: !e.carga_id ? "aguardando" : e.status }));
+  const NOME_SIT = { aguardando: "Aguardando carga", ...NOME_STATUS, pendente: "Na rota" };
+  const b = st.busca.trim().toLowerCase();
+  const l = todas.filter(e => (!st.emp || String(e.empresa_id) === st.emp) && (!b || (e.clientes?.nome || "").toLowerCase().includes(b) || String(e.nota_k2).includes(b))
+    && (!st.sit || (st.sit === "problema" ? ["nao_entregue", "parcial", "retornar"].includes(e.sit) : e.sit === st.sit)));
+  const cont = s => todas.filter(e => e.sit === s).length;
+  const probl = todas.filter(e => ["nao_entregue", "parcial", "retornar"].includes(e.sit)).length;
+  const emps = empresas.filter(x => minhasEmpresas.includes(x.id));
   tela.innerHTML = `<h1>Entregas dos meus clientes</h1>
-    <div class="fila"><label style="flex:0 0 auto;margin:0">Desde</label><input type="date" id="v-de" value="${de}"></div>
-    <div class="scroll"><table><thead><tr><th>Viagem</th><th>Cliente</th><th class="esconde-cel">Empresa</th><th>NF</th><th>Situação</th><th class="v">Valor</th></tr></thead><tbody>
-    ${l.map(e => `<tr><td>${dataBR(e.cargas?.data)}</td><td>${esc(e.clientes?.nome)}<div class="pequeno">${esc(e.clientes?.cidade || "")}</div></td><td class="esconde-cel">${esc(e.empresas?.nome)}</td><td>${esc(e.nota_k2)}</td><td><span class="selo ${e.status}">${NOME_STATUS[e.status]}</span>${e.motivos ? `<div class="pequeno">${esc(e.motivos.descricao)}</div>` : ""}</td><td class="v">${brl(e.valor)}</td></tr>`).join("") || `<tr><td colspan="6" class="vazio">Nenhuma entrega no período.</td></tr>`}
-    </tbody></table></div>`;
-  $("#v-de").addEventListener("change", e => { telaClientesVendedor.de = e.target.value; desenhar(); });
+    <p class="sub">Só consulta. Notas emitidas de ${dataBR(st.de)} a ${dataBR(st.ate)}.</p>
+    <div class="resumo">
+      <button class="rbox ${st.sit === "entregue" ? "ativo" : ""}" data-sit="entregue"><b>${cont("entregue")}</b>entregues</button>
+      <button class="rbox nao ${st.sit === "problema" ? "ativo" : ""}" data-sit="problema"><b>${probl}</b>com problema</button>
+      <button class="rbox ${st.sit === "pendente" ? "ativo" : ""}" data-sit="pendente"><b>${cont("pendente")}</b>na rota</button>
+      <button class="rbox ${st.sit === "aguardando" ? "ativo" : ""}" data-sit="aguardando"><b>${cont("aguardando")}</b>aguardando carga</button>
+    </div>
+    <div class="cartao"><div class="fila" style="flex-wrap:wrap">
+      <div><label for="v-de">Emissão de</label><input type="date" id="v-de" value="${st.de}"></div>
+      <div><label for="v-ate">até</label><input type="date" id="v-ate" value="${st.ate}"></div>
+      <div><label for="v-sit">Situação</label><select id="v-sit"><option value="">Todas</option><option value="problema" ${st.sit === "problema" ? "selected" : ""}>Com problema</option>${["entregue", "nao_entregue", "parcial", "retornar", "pendente", "aguardando"].map(s => `<option value="${s}" ${st.sit === s ? "selected" : ""}>${NOME_SIT[s]}</option>`).join("")}</select></div>
+      ${emps.length > 1 ? `<div><label for="v-emp">Empresa</label><select id="v-emp"><option value="">Todas</option>${emps.map(x => `<option value="${x.id}" ${String(x.id) === st.emp ? "selected" : ""}>${esc(sigla(x))}</option>`).join("")}</select></div>` : ""}
+      <div style="flex:2 1 12em"><label for="v-busca">Cliente ou NF</label><input id="v-busca" type="search" value="${esc(st.busca)}" placeholder="buscar"></div>
+    </div></div>
+    <div class="lista-ent">${l.map((e, i) => `<button class="cartao ent ${e.sit}" data-ver="${i}">
+      <div class="fila" style="align-items:flex-start"><div style="flex:3;text-align:left"><b>${esc(e.clientes?.nome)}</b><div class="pequeno">${esc(e.clientes?.cidade || "")}/${esc(e.clientes?.uf || "")} · ${esc(sigla(e.empresas))} NF ${esc(e.nota_k2)} · emitida ${dataBR(e.emissao)}</div>
+      <div class="pequeno">${e.carga_id ? `Viagem ${dataBR(e.cargas?.data)}${e.marcado_em ? " · marcado " + horaBR(e.marcado_em) : ""}` : "Ainda não foi para carga"}${e.motivos ? " · " + esc(e.motivos.descricao) : ""}</div></div>
+      <div style="flex:1;text-align:right"><span class="selo ${e.sit}">${NOME_SIT[e.sit]}</span><div><b>${brl(e.valor)}</b></div></div></div></button>`).join("") || `<p class="vazio">Nenhuma nota com esses filtros.</p>`}</div>`;
+  const f = (id, k) => $(id)?.addEventListener("change", ev => { st[k] = ev.target.value; desenhar(); });
+  f("#v-de", "de"); f("#v-ate", "ate"); f("#v-sit", "sit"); f("#v-emp", "emp"); f("#v-busca", "busca");
+  tela.querySelectorAll("[data-sit]").forEach(x => x.addEventListener("click", () => { st.sit = st.sit === x.dataset.sit ? "" : x.dataset.sit; desenhar(); }));
+  tela.querySelectorAll("[data-ver]").forEach(x => x.addEventListener("click", () => detalheEntrega(l[Number(x.dataset.ver)], NOME_SIT)));
+}
+async function detalheEntrega(e, NOME_SIT) {
+  abrirModal(`<p class="carregando">Carregando…</p>`);
+  const [{ data: evs }, { data: itens }, foto] = await Promise.all([
+    sb.from("entrega_eventos").select("status,motivo_id,observacao,marcado_em,latitude,longitude").eq("entrega_id", e.id).order("registrado_em"),
+    sb.from("entrega_itens").select("codigo,descricao,unidade,quantidade,valor").eq("entrega_id", e.id).order("n_item"),
+    urlFoto(e.foto_path)]);
+  const c = e.clientes || {};
+  const nomeMot = id => motivos.find(m => m.id === id)?.descricao || "";
+  abrirModal(`<h2>${esc(c.nome)}</h2>
+    <p class="pequeno">${esc(enderecoTexto(c))}${c.cnpj ? " · " + esc(c.cnpj) : ""}</p>
+    <p><span class="selo ${e.sit}">${NOME_SIT[e.sit]}</span> ${esc(e.empresas?.nome || "")} · NF ${esc(e.nota_k2)} · ${brl(e.valor)}</p>
+    <p class="pequeno">Emitida ${dataBR(e.emissao)} · ${e.carga_id ? `viagem ${dataBR(e.cargas?.data)}` : "aguardando carga"}${e.marcado_em ? ` · marcado ${horaBR(e.marcado_em)}` : ""}</p>
+    ${e.motivos || e.observacao ? `<p>Motivo: <b>${esc(e.motivos?.descricao || "não informado")}</b>${e.observacao ? `<br>${esc(e.observacao)}` : ""}</p>` : ""}
+    ${foto ? `<img alt="Foto do local" style="width:100%;border-radius:12px" src="${foto}">` : ""}
+    ${evs?.length ? `<h3>Histórico</h3><p class="pequeno">${evs.map(v => `${horaBR(v.marcado_em)}: <b>${NOME_STATUS[v.status] || v.status}</b>${v.motivo_id ? " · " + esc(nomeMot(v.motivo_id)) : ""}${v.observacao ? " · " + esc(v.observacao) : ""}${v.latitude ? ` · <a href="https://www.google.com/maps?q=${v.latitude},${v.longitude}" target="_blank" rel="noopener">local</a>` : ""}`).join("<br>")}</p>` : ""}
+    ${itens?.length ? `<h3>Itens da nota</h3><div class="scroll"><table><tbody>${itens.map(x => `<tr><td>${esc(x.descricao)}<div class="pequeno">${esc(x.codigo)}</div></td><td class="v">${num(x.quantidade, x.quantidade % 1 ? 3 : 0)} ${esc(x.unidade)}</td><td class="v">${brl(x.valor)}</td></tr>`).join("")}</tbody></table></div>` : ""}
+    <p><button class="bt sec" id="dx">Fechar</button></p>`);
+  $("#dx").addEventListener("click", fecharModal);
 }
 function addDias(s, n) { const d = new Date(s + "T12:00:00"); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); }
 
