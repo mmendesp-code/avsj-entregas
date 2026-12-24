@@ -522,14 +522,14 @@ async function telaRomaneio() {
   tela.innerHTML = `
     <div class="cartao sem-impr"><div class="fila" style="flex-wrap:wrap;align-items:flex-end">
       <div style="flex:2 1 16em"><label for="r-carga">Carga</label><select id="r-carga">${cargas.map(c => `<option value="${c.id}" ${c.id === carga.id ? "selected" : ""}>${dataBR(c.data)} · ${esc(c.regiao || "carga " + c.id)} · ${esc(c.placa || "sem veículo")} · ${esc(c.motorista_id ? nomeP(c.motorista_id) : "sem motorista")}</option>`).join("")}</select></div>
-      <div style="flex:1 1 9em"><label for="r-vei">Veículo</label><select id="r-vei"><option value="">Escolher…</option>${[...new Set([...(veiculos || []).map(v => v.placa), carga.placa].filter(Boolean))].map(pl => `<option value="${esc(pl)}" ${pl === carga.placa ? "selected" : ""}>${esc(pl)}${(veiculos || []).find(v => v.placa === pl)?.descricao ? " · " + esc(veiculos.find(v => v.placa === pl).descricao) : ""}</option>`).join("")}<option value="+">+ cadastrar placa</option></select>
+      <div style="flex:1 1 9em"><label for="r-vei">Veículo</label><select id="r-vei"><option value="">Escolher…</option>${[...new Set([...(veiculos || []).map(v => v.placa), carga.placa].filter(Boolean))].sort().map(pl => `<option value="${esc(pl)}" ${pl === carga.placa ? "selected" : ""}>${esc(inic(pl))} — ${esc(pl)}${(veiculos || []).find(v => v.placa === pl)?.descricao ? " · " + esc(veiculos.find(v => v.placa === pl).descricao) : ""}</option>`).join("")}<option value="+">+ cadastrar placa</option></select>
         <input id="r-vei-nova" placeholder="placa nova, ex.: ABC1D23" autocapitalize="characters" hidden></div>
       <div style="flex:1 1 10em"><label for="r-mot">Motorista</label><select id="r-mot"><option value="">Escolher…</option>${(pessoas || []).filter(x => x.papel === "motorista" && (x.ativo || x.id === carga.motorista_id)).map(x => `<option value="${x.id}" ${x.id === carga.motorista_id ? "selected" : ""}>${esc(x.nome)}</option>`).join("")}</select></div>
       <div style="flex:0 0 auto"><button class="bt" id="r-imp">Imprimir</button></div>
       <div style="flex:0 0 auto"><button class="bt sec" id="r-sep">Separação do dia</button></div></div>
       ${(pessoas || []).some(x => x.papel === "motorista" && x.ativo) ? "" : `<p class="pequeno">Nenhum motorista cadastrado: cadastre em Pessoas.</p>`}</div>
     <h1>Romaneio de carga · ${dataBR(carga.data)}</h1>
-    <p class="sub">Veículo ${esc(carga.placa || "—")} · Motorista ${esc(carga.motorista_id ? nomeP(carga.motorista_id) : "—")} · ${esc(carga.regiao || "")}</p>
+    <p class="sub">Veículo ${carga.placa ? `<b>${esc(inic(carga.placa))}</b> (${esc(carga.placa)})` : "—"} · Motorista ${esc(carga.motorista_id ? nomeP(carga.motorista_id) : "—")} · ${esc(carga.regiao || "")}</p>
     <div class="sem-impr">${barraOcupacao(soma(l, "peso_calc_kg"), Number((veiculos || []).find(v => v.placa === carga.placa)?.capacidade_kg) || null)}</div>
     ${l.some(e => e.itens_sem_peso) ? `<p class="pequeno alerta sem-impr">${l.reduce((t, e) => t + (e.itens_sem_peso || 0), 0)} item(ns) sem peso nesta carga: o peso real é maior. Cadastre em <b>Veículos e pesos</b>.</p>` : ""}
     <div class="scroll"><table><thead><tr><th>Empresa</th><th class="v">Paradas</th><th class="v">Notas</th><th class="v">Volumes</th><th class="v">Peso (kg)</th><th class="v">Valor</th></tr></thead><tbody>
@@ -559,7 +559,7 @@ async function telaRomaneio() {
     if (error) { toast("Erro: " + error.message); return; } toast("Nota tirada da carga: voltou para Montar carga."); desenhar(); }));
   $("#r-imp").addEventListener("click", () => window.print());
   const salvarVeiculo = async valor => { const placa = valor.toUpperCase().replace(/[^A-Z0-9]/g, "") || null;
-    if (placa && !/^[A-Z0-9]{5,8}$/.test(placa)) { toast("Placa inválida."); return; }
+    if (placa && !/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(placa)) { toast("Digite a placa completa (ex.: ABC1D23), não só as iniciais."); return; }
     if (placa && !(veiculos || []).some(v => v.placa === placa)) { const r = await sb.from("veiculos").insert({ placa }); if (r.error) { toast("Não consegui cadastrar o veículo: " + r.error.message); return; } }
     const { error } = await sb.from("cargas").update({ placa }).eq("id", carga.id); if (error) { toast("Erro: " + error.message); return; } toast("Veículo da carga salvo."); desenhar(); };
   $("#r-vei").addEventListener("change", e => { if (e.target.value === "+") { const n = $("#r-vei-nova"); n.hidden = false; n.focus(); return; } salvarVeiculo(e.target.value); });
@@ -642,6 +642,9 @@ function pesoItem(it, manual, empresaId) {
   return v > 0 ? { peso_kg: Math.round(q * v * 1000) / 1000, peso_origem: "descricao" } : { peso_kg: null, peso_origem: null };
 }
 async function mapaPesoManual() { const { data } = await sb.from("produtos_peso").select("empresa_id,codigo,peso_kg_unidade"); return Object.fromEntries((data || []).map(x => [x.empresa_id + "|" + x.codigo, Number(x.peso_kg_unidade)])); }
+// No pátio os caminhões são chamados pelas 3 letras da placa (ex.: "URL" para um Bongo).
+const inic = pl => (pl || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 3);
+const iniciaisRepetidas = lista => { const c = {}; (lista || []).forEach(pl => { const i = inic(pl); if (i) c[i] = (c[i] || 0) + 1; }); return Object.keys(c).filter(i => c[i] > 1); };
 const kg = v => v == null ? "—" : num(v, 0) + " kg";
 function barraOcupacao(peso, cap) {
   if (!cap) return `<span class="pequeno">${kg(peso)} · capacidade do veículo não cadastrada</span>`;
@@ -819,10 +822,11 @@ async function telaPesos() {
   const lf = [...falta.values()].sort((a, b) => b.n - a.n);
   const empS = id => sigla(empresas.find(e => e.id === id));
   tela.innerHTML = `<h1>Veículos e pesos</h1>
-    <h2>Veículos</h2><p class="sub">A capacidade em kg serve para a barra de ocupação na montagem e no romaneio.</p>
-    <div class="scroll"><table><thead><tr><th>Placa</th><th>Descrição (modelo, baú, refrigerado…)</th><th class="v">Capacidade (kg)</th><th>Ativo</th><th></th></tr></thead><tbody>
-    ${(veics || []).map((v, i) => `<tr><td><b>${esc(v.placa)}</b></td><td><input data-vd="${i}" value="${esc(v.descricao || "")}"></td><td class="v"><input data-vc="${i}" type="number" min="0" step="10" value="${v.capacidade_kg ?? ""}" style="max-width:9em" aria-label="Capacidade em kg de ${esc(v.placa)}"></td><td><input type="checkbox" data-va="${i}" ${v.ativo ? "checked" : ""} aria-label="Ativo"></td><td><button class="bt sec mini" data-vs="${i}">Salvar</button></td></tr>`).join("")}
-    <tr><td><input id="nv-placa" placeholder="placa nova" autocapitalize="characters" style="max-width:9em"></td><td><input id="nv-desc" placeholder="descrição"></td><td class="v"><input id="nv-cap" type="number" min="0" step="10" style="max-width:9em" aria-label="Capacidade em kg"></td><td></td><td><button class="bt mini" id="nv-ok">Incluir</button></td></tr>
+    <h2>Veículos</h2><p class="sub">A capacidade em kg serve para a barra de ocupação na montagem e no romaneio. No pátio o caminhão é chamado pelas 3 primeiras letras da placa.</p>
+    ${iniciaisRepetidas((veics || []).map(v => v.placa)).map(i => `<p class="alerta">Atenção: mais de um veículo começa com <b>${esc(i)}</b> (${(veics || []).filter(v => inic(v.placa) === i).map(v => esc(v.placa)).join(", ")}). No pátio, confirme a placa inteira.</p>`).join("")}
+    <div class="scroll"><table><thead><tr><th>Iniciais</th><th>Placa</th><th>Descrição (modelo, baú, refrigerado…)</th><th class="v">Capacidade (kg)</th><th>Ativo</th><th></th></tr></thead><tbody>
+    ${(veics || []).map((v, i) => `<tr><td><b style="font-size:1.15em">${esc(inic(v.placa))}</b></td><td>${esc(v.placa)}</td><td><input data-vd="${i}" value="${esc(v.descricao || "")}"></td><td class="v"><input data-vc="${i}" type="number" min="0" step="10" value="${v.capacidade_kg ?? ""}" style="max-width:9em" aria-label="Capacidade em kg de ${esc(v.placa)}"></td><td><input type="checkbox" data-va="${i}" ${v.ativo ? "checked" : ""} aria-label="Ativo"></td><td><button class="bt sec mini" data-vs="${i}">Salvar</button></td></tr>`).join("")}
+    <tr><td></td><td><input id="nv-placa" placeholder="placa completa" autocapitalize="characters" style="max-width:9em"></td><td><input id="nv-desc" placeholder="descrição"></td><td class="v"><input id="nv-cap" type="number" min="0" step="10" style="max-width:9em" aria-label="Capacidade em kg"></td><td></td><td><button class="bt mini" id="nv-ok">Incluir</button></td></tr>
     </tbody></table></div>
     <h2>Produtos sem peso</h2><p class="sub">Itens de notas importadas que o app não conseguiu pesar (vendidos por caixa ou sem tamanho na descrição). Informe o peso de <b>uma unidade</b> como ela aparece na nota; o app recalcula as notas na hora.</p>
     <div class="scroll"><table><thead><tr><th>Emp.</th><th>Código</th><th>Produto</th><th>Un.</th><th class="v">Itens</th><th class="v">Kg por unidade</th><th></th></tr></thead><tbody>
@@ -834,7 +838,7 @@ async function telaPesos() {
     const { error } = await sb.from("veiculos").update({ descricao: tela.querySelector(`[data-vd="${i}"]`).value.trim() || null, capacidade_kg: cap === "" ? null : Number(cap), ativo: tela.querySelector(`[data-va="${i}"]`).checked }).eq("placa", v.placa);
     toast(error ? "Erro: " + error.message : "Veículo " + v.placa + " salvo."); if (!error) desenhar(); }));
   $("#nv-ok").addEventListener("click", async () => { const placa = $("#nv-placa").value.toUpperCase().replace(/[^A-Z0-9]/g, "");
-    if (!/^[A-Z0-9]{5,8}$/.test(placa)) { toast("Placa inválida."); return; }
+    if (!/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(placa)) { toast("Digite a placa completa (ex.: ABC1D23), não só as iniciais."); return; }
     const cap = $("#nv-cap").value; const { error } = await sb.from("veiculos").insert({ placa, descricao: $("#nv-desc").value.trim() || null, capacidade_kg: cap === "" ? null : Number(cap) });
     toast(error ? "Erro: " + error.message : "Veículo incluído."); if (!error) desenhar(); });
   tela.querySelectorAll("[data-ps]").forEach(b => b.addEventListener("click", async () => { const x = lf[b.dataset.ps]; const v = Number(tela.querySelector(`[data-pp="${b.dataset.ps}"]`).value);
