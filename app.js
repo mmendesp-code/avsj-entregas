@@ -33,7 +33,9 @@ async function enviarFila(quieto) {
     let ok = 0;
     for (const item of f) { // em ordem; para no primeiro erro para não inverter marcações
       try { await gravarParada(item); ok++; const k = JSON.stringify(item); gravarFila(lerFila().filter(x => JSON.stringify(x) !== k)); }
-      catch (e) { console.warn(e); break; }
+      catch (e) { console.warn(e);
+        if (e.recusada) { const k = JSON.stringify(item); gravarFila(lerFila().filter(x => JSON.stringify(x) !== k)); toast("Esta carga passou para outro motorista: uma marcação sua não foi gravada. Avise a logística.", 9000); continue; }
+        break; }
     }
     if (ok && !quieto) { toast(`${ok} marcação(ões) enviada(s).`); if (aba === "rota") desenhar(); }
     return ok;
@@ -41,6 +43,8 @@ async function enviarFila(quieto) {
   try { return await enviando; } finally { enviando = null; }
 }
 addEventListener("online", enviarFila);
+setInterval(() => { if (eu?.papel === "motorista" && aba === "rota" && navigator.onLine && $("#modal").hidden && !document.hidden) desenhar(); }, 120000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && eu?.papel === "motorista" && aba === "rota" && navigator.onLine && $("#modal").hidden) desenhar(); });
 setInterval(enviarFila, 60000);
 
 // ---------- Login ----------
@@ -324,8 +328,9 @@ async function gravarParada(item) {
   }
   const dados = { status: item.status, marcado_em: item.em, motivo_id: item.motivo_id, observacao: item.observacao, latitude: item.gps?.lat ?? null, longitude: item.gps?.lng ?? null };
   if (foto_path) dados.foto_path = foto_path;
-  const { error } = await comPrazo(sb.from("entregas").update(dados).in("id", item.ids), 15000);
+  const { data: gravadas, error } = await comPrazo(sb.from("entregas").update(dados).in("id", item.ids).select("id"), 15000);
   if (error) throw error;
+  if ((gravadas || []).length < item.ids.length) { const e = new Error("carga de outro motorista"); e.recusada = true; throw e; }
 }
 async function salvarParada(item) {
   const f = lerFila(); f.push(item); gravarFila(f);
