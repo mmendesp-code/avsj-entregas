@@ -762,7 +762,14 @@ async function telaMontar() {
   const marc = todas.filter(e => st.marcadas.has(e.id));
   const soma = (arr, k) => arr.reduce((t, e) => t + Number(e[k] || 0), 0);
   const resumo = `${marc.length} notas · ${new Set(marc.map(e => e.cliente_id)).size} clientes · ${kg(soma(marc, "peso_calc_kg"))}${marc.some(e => e.itens_sem_peso) ? ` (${marc.filter(e => e.itens_sem_peso).length} nota(s) com item sem peso)` : ""} · ${brl(soma(marc, "valor"))}${marc.length ? " · " + [...new Set(marc.map(e => sigla(e.empresas)))].join(" + ") : ""}`;
+  // Peso por placa da nota x capacidade: cadastrada, ou a referência de um Bongo (estimativa do Marcelo: 1.600 a 1.800 kg). Só avisa; não divide sozinho.
+  const porPlaca = new Map(); for (const e of todas) if (e.placa_nota) porPlaca.set(e.placa_nota, (porPlaca.get(e.placa_nota) || 0) + Number(e.peso_calc_kg || 0));
+  const alertasPlaca = [...porPlaca].map(([pl, k]) => { const cap = capDe(pl);
+    if (cap) return k > cap ? `<b>${esc(inic(pl))}</b> (${esc(pl)}): ${kg(k)} nas notas, acima da capacidade cadastrada de ${kg(cap)}.` : "";
+    return k > REF_BONGO ? `<b>${esc(inic(pl))}</b> (${esc(pl)}): ${kg(k)} nas notas, acima de ${kg(REF_BONGO)}, o limite de um Bongo (estimativa; capacidade não cadastrada). Pode precisar de 2 caminhões.`
+      : k > REF_BONGO_ALERTA ? `<b>${esc(inic(pl))}</b> (${esc(pl)}): ${kg(k)} nas notas, perto do limite de um Bongo (${kg(REF_BONGO_ALERTA)} a ${kg(REF_BONGO)}, estimativa).` : ""; }).filter(Boolean);
   tela.innerHTML = `<h1>Montar carga</h1><p class="sub">${todas.length} notas aguardando carga. Filtre, marque as que vão no caminhão e crie a carga. Veículo e motorista você escolhe depois, no Romaneio.</p>
+    ${alertasPlaca.map(a => `<p class="alerta">Peso por placa da nota: ${a}</p>`).join("")}
     <div class="cartao"><div class="fila" style="flex-wrap:wrap">
       <div><label for="m-de">Emissão de</label><input type="date" id="m-de" value="${st.de}"></div>
       <div><label for="m-ate">até</label><input type="date" id="m-ate" value="${st.ate}"></div>
@@ -783,7 +790,7 @@ async function telaMontar() {
   f("#m-de", "de"); f("#m-ate", "ate"); f("#m-cid", "cidade"); f("#m-emp", "empresa");
   $("#m-viagem").addEventListener("change", e => st.viagem = e.target.value);
   const ocup = () => { const m = todas.filter(e => st.marcadas.has(e.id)), pm = soma(m, "peso_calc_kg"); const c = (abertas || []).find(x => String(x.id) === String(st.destino || ""));
-    $("#m-ocup").innerHTML = c ? `<p class="pequeno">Carga com as marcadas:</p>${barraOcupacao(pesoCarga(c) + pm, capDe(c.placa))}` : m.length ? `<p class="pequeno">Peso marcado: ${kg(pm)}. A capacidade aparece quando a carga tiver veículo.</p>` : ""; };
+    $("#m-ocup").innerHTML = c ? `<p class="pequeno">Carga com as marcadas:</p>${barraOcupacao(pesoCarga(c) + pm, capDe(c.placa))}` : m.length ? `<p class="pequeno">Peso marcado: ${kg(pm)}. A capacidade aparece quando a carga tiver veículo.</p>${pm > REF_BONGO ? `<p class="alerta pequeno">Passa de ${kg(REF_BONGO)}, o limite de um Bongo (estimativa).</p>` : pm > REF_BONGO_ALERTA ? `<p class="pequeno alerta">Perto do limite de um Bongo (${kg(REF_BONGO_ALERTA)} a ${kg(REF_BONGO)}, estimativa).</p>` : ""}` : ""; };
   ocup();
   tela.querySelectorAll("[data-id]").forEach(c => c.addEventListener("change", ocup));
   $("#m-destino").addEventListener("change", e => { st.destino = e.target.value; $("#m-viagem-box").hidden = !!st.destino; $("#m-ok").textContent = st.destino ? "Adicionar à carga" : "Criar carga"; ocup(); });
@@ -903,7 +910,8 @@ async function telaPesos() {
 
 // ---------- TESTE (fase 1): sugestão de cargas pelos pedidos do Velis ----------
 // Só lê: os pedidos vêm do Velis por GET (função do servidor). Não cria carga, não mexe na fila de notas, não grava no Velis.
-const MARGEM_VAR = 0.10; // peso variável do pedido é estimado: mostra ±10%
+const MARGEM_VAR = 0.10;
+const REF_BONGO_ALERTA = 1600, REF_BONGO = 1800; // Marcelo 24/12: "geralmente é um bongo, em torno de 1600 a 1800 kg" (estimativa, não capacidade cadastrada) // peso variável do pedido é estimado: mostra ±10%
 const semAcentoUp = s => (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().trim();
 function pesoPedidoVelis(itens, manual, velis) {
   let kg = 0, kgVar = 0, sem = 0; const semLista = [];
@@ -1012,7 +1020,7 @@ async function telaCargasTeste() {
       <div style="flex:0 1 10em"><label for="ct-ref">Referência por caminhão (kg)</label><input id="ct-ref" type="number" min="100" step="50" value="${esc(String(st.ref))}"></div>
       <div style="flex:0 0 auto"><button class="bt sec" id="ct-ok">Recalcular</button></div>
       <div style="flex:0 0 auto"><button class="bt" id="ct-ler">Ler pedidos do Velis agora</button></div></div>
-      <p class="pequeno">Referência = estimativa (Bongo ≈ 1.800 kg pela ficha técnica), não é capacidade cadastrada. ${sinc ? `Última leitura: ${sinc.ultima_ok ? new Date(sinc.ultima_ok).toLocaleString("pt-BR") : "nunca"} · ${esc(sinc.resultado || "")}` : "Pedidos ainda não lidos."}</p>
+      <p class="pequeno">Referência = estimativa (geralmente um Bongo, 1.600 a 1.800 kg: alerta a partir de 1.600, limite 1.800), não é capacidade cadastrada. Paraibuna está com Ubatuba; para mandar com São José, use "Mover para" ou mude em Regiões por cidade. ${sinc ? `Última leitura: ${sinc.ultima_ok ? new Date(sinc.ultima_ok).toLocaleString("pt-BR") : "nunca"} · ${esc(sinc.resultado || "")}` : "Pedidos ainda não lidos."}</p>
       <label class="pequeno" style="display:block;margin-top:.4em"><input type="checkbox" style="width:auto;display:inline;margin-right:.4em" id="ct-ag" ${st.aguard ? "checked" : ""}> incluir pedidos aguardando aprovação no Velis</label> &nbsp;
       <label class="pequeno" style="display:block;margin-top:.4em"><input type="checkbox" style="width:auto;display:inline;margin-right:.4em" id="ct-fat" ${st.fat ? "checked" : ""}> incluir os já faturados (para comparar)</label></div>
     <p><b>${lp.length} pedidos</b> no período: ${cont.sem_nota} aprovados sem nota no app, ${cont.aguardando} aguardando aprovação, ${cont.faturado} já faturados${st.fat ? "" : " (fora da sugestão)"}. Na sugestão: <b>${clientes.length} clientes, ${num(tot, 0)} kg</b>${totVar ? `, dos quais ${num(totVar, 0)} kg de peso variável (±${num(totVar * MARGEM_VAR, 0)} kg)` : ""}.</p>
@@ -1020,6 +1028,7 @@ async function telaCargasTeste() {
       return `<div class="cartao"><h2 style="margin-top:0">${nomeCarga(c)}${c.semRegiao ? ' <span class="selo semplaca">cidade sem região</span>' : ""}</h2>
       <p><b>${num(c.kg, 0)} kg</b>${kv ? ` · peso variável ${num(kv, 0)} kg (±${num(kv * MARGEM_VAR, 0)} kg)` : ""} · ${c.cl.length} cliente(s), ${c.cl.reduce((t, x) => t + x.peds.length, 0)} pedido(s)${sem ? ` · <span class="selo semplaca">${sem} item(ns) sem peso</span>` : ""}</p>
       ${barraOcupacao(c.kg, ref)}<p class="pequeno">Barra contra a referência de ${num(ref)} kg (estimativa). + Santa Massa, se for no mesmo caminhão.</p>
+      ${c.kg > ref ? `<p class="alerta">Passa de ${num(ref)} kg: mais de um Bongo.</p>` : c.kg > REF_BONGO_ALERTA && ref === REF_BONGO ? `<p class="alerta pequeno">Perto do limite de um Bongo (${num(REF_BONGO_ALERTA)} a ${num(REF_BONGO)} kg).</p>` : ""}
       ${c.aviso ? `<p class="alerta">${esc(c.aviso)}</p>` : ""}
       <div class="scroll"><table><thead><tr><th>Cliente</th><th>Cidade</th><th>Pedidos</th><th>Situação</th><th class="v">Kg</th><th>Mover para</th></tr></thead><tbody>
       ${c.cl.sort((a, b) => (a.cidade + a.nome).localeCompare(b.cidade + b.nome)).map(x => `<tr><td>${esc(x.nome || "")}${x.sem ? `<div class="pequeno alerta">sem peso: ${x.semLista.map(i => esc(i.codigo + " " + (i.descricao || "") + " (" + (i.unidade || "?") + ")")).join("; ")}</div>` : ""}</td><td>${esc(x.cidade)}</td><td>${x.peds.map(p => esc(String(p.id))).join(", ")}</td><td>${[...new Set(x.peds.map(situ))].map(s => esc(NOME_SIT[s])).join(", ")}</td><td class="v">${num(x.kg, 0)}${x.kgVar ? `<div class="pequeno origem-peso">${num(x.kgVar, 0)} variável</div>` : ""}</td>
