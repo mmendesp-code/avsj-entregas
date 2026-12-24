@@ -75,3 +75,4 @@ button.cartao.ent{font:inherit;color:var(--ink);width:100%;cursor:pointer;margin
 .cartao.ent.entregue{border-left-color:var(--ok)}.cartao.ent.nao_entregue{border-left-color:var(--nao)}.cartao.ent.parcial{border-left-color:var(--par)}.cartao.ent.retornar{border-left-color:var(--ret)}
 .selo.aguardando{background:var(--linha);color:var(--mut)}
 .selo{white-space:nowrap}
+button.bt.mini{padding:4px 10px;min-height:0;font-size:.95em}

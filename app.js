@@ -520,7 +520,8 @@ async function telaRomaneio() {
       <div style="flex:1 1 9em"><label for="r-vei">Veículo</label><select id="r-vei"><option value="">Escolher…</option>${[...new Set([...(veiculos || []).map(v => v.placa), carga.placa].filter(Boolean))].map(pl => `<option value="${esc(pl)}" ${pl === carga.placa ? "selected" : ""}>${esc(pl)}${(veiculos || []).find(v => v.placa === pl)?.descricao ? " · " + esc(veiculos.find(v => v.placa === pl).descricao) : ""}</option>`).join("")}<option value="+">+ cadastrar placa</option></select>
         <input id="r-vei-nova" placeholder="placa nova, ex.: ABC1D23" autocapitalize="characters" hidden></div>
       <div style="flex:1 1 10em"><label for="r-mot">Motorista</label><select id="r-mot"><option value="">Escolher…</option>${(pessoas || []).filter(x => x.papel === "motorista" && (x.ativo || x.id === carga.motorista_id)).map(x => `<option value="${x.id}" ${x.id === carga.motorista_id ? "selected" : ""}>${esc(x.nome)}</option>`).join("")}</select></div>
-      <div style="flex:0 0 auto"><button class="bt" id="r-imp">Imprimir</button></div></div>
+      <div style="flex:0 0 auto"><button class="bt" id="r-imp">Imprimir</button></div>
+      <div style="flex:0 0 auto"><button class="bt sec" id="r-sep">Separação do dia</button></div></div>
       ${(pessoas || []).some(x => x.papel === "motorista" && x.ativo) ? "" : `<p class="pequeno">Nenhum motorista cadastrado: cadastre em Pessoas.</p>`}</div>
     <h1>Romaneio de carga · ${dataBR(carga.data)}</h1>
     <p class="sub">Veículo ${esc(carga.placa || "—")} · Motorista ${esc(carga.motorista_id ? nomeP(carga.motorista_id) : "—")} · ${esc(carga.regiao || "")}</p>
@@ -533,13 +534,22 @@ async function telaRomaneio() {
     ${listaItens.map(x => `<tr>${emps.length > 1 ? `<td>${esc(x.emp)}</td>` : ""}<td>${esc(x.codigo)}</td><td>${esc(x.descricao)}</td><td>${esc(x.unidade)}</td><td class="v">${num(x.q, x.q % 1 ? 3 : 0)}</td><td class="v esconde-cel">${brl(x.v)}</td></tr>`).join("") || `<tr><td colspan="6" class="vazio">Sem itens.</td></tr>`}
     </tbody></table></div>
     <h2>Paradas na ordem da rota</h2>
-    <div class="scroll"><table class="romaneio"><thead><tr><th>#</th><th>Cliente</th><th>Notas</th><th class="v">Vol.</th><th class="v">Peso</th><th class="v">Valor</th><th>Recebido por</th></tr></thead><tbody>
-    ${paradas.map((p, i) => { const c = p.cliente; const porEmp = emps.map(([id, em]) => { const ne = p.entregas.filter(e => e.empresa_id === id); return ne.length ? `<div>${emps.length > 1 ? `<b>${esc(em?.nome)}:</b> ` : ""}${ne.map(e => esc(e.nota_k2)).join(", ")}</div>` : ""; }).join("");
-      return `<tr><td>${i + 1}</td><td><b>${esc(c.nome)}</b><div class="pequeno">${esc(enderecoTexto(c))}${c.cnpj ? " · " + esc(c.cnpj) : ""}</div></td><td>${porEmp}</td><td class="v">${num(soma(p.entregas, "volumes"))}</td><td class="v">${num(soma(p.entregas, "peso_kg"), 1)}</td><td class="v">${brl(p.valor)}</td><td class="assina"></td></tr>`; }).join("")}
+    <div class="scroll"><table class="romaneio"><thead><tr><th>#</th><th>Cliente</th><th>Notas</th><th class="v">Vol.</th><th class="v">Peso</th><th class="v">Valor</th><th>Recebido por</th><th class="sem-impr">Ordem</th></tr></thead><tbody>
+    ${paradas.map((p, i) => { const c = p.cliente; const porEmp = emps.map(([id, em]) => { const ne = p.entregas.filter(e => e.empresa_id === id); return ne.length ? `<div>${emps.length > 1 ? `<b>${esc(sigla(em))}:</b> ` : ""}${ne.map(e => `${esc(e.nota_k2)}${e.status === "pendente" ? ` <button class="link sem-impr" data-tirar="${e.id}" title="Tirar esta nota da carga" aria-label="Tirar a NF ${esc(e.nota_k2)} da carga">tirar</button>` : ""}`).join(", ")}</div>` : ""; }).join("");
+      return `<tr><td>${i + 1}</td><td><b>${esc(c.nome)}</b><div class="pequeno">${esc(enderecoTexto(c))}${c.cnpj ? " · " + esc(c.cnpj) : ""}</div></td><td>${porEmp}</td><td class="v">${num(soma(p.entregas, "volumes"))}</td><td class="v">${num(soma(p.entregas, "peso_kg"), 1)}</td><td class="v">${brl(p.valor)}</td><td class="assina"></td><td class="sem-impr" style="white-space:nowrap"><button class="bt sec mini" data-mover="${i}" data-dir="-1" aria-label="Subir" ${i === 0 ? "disabled" : ""}>↑</button> <button class="bt sec mini" data-mover="${i}" data-dir="1" aria-label="Descer" ${i === paradas.length - 1 ? "disabled" : ""}>↓</button></td></tr>`; }).join("")}
     </tbody></table></div>
     <p class="pequeno">Gerado em ${new Date().toLocaleString("pt-BR")}. Clientes comuns às duas empresas aparecem numa parada só, com as notas de cada empresa separadas.</p>
     <p class="sem-impr"><button class="link" id="r-desf">Desfazer esta carga (as notas voltam para Montar carga)</button></p>`;
   $("#r-carga").addEventListener("change", e => { st.carga = Number(e.target.value); desenhar(); });
+  $("#r-sep").addEventListener("click", () => telaSeparacao(carga.data));
+  tela.querySelectorAll("[data-mover]").forEach(b => b.addEventListener("click", async () => {
+    const i = Number(b.dataset.mover), j = i + Number(b.dataset.dir); if (j < 0 || j >= paradas.length) return;
+    [paradas[i], paradas[j]] = [paradas[j], paradas[i]];
+    const rs = await Promise.all(paradas.flatMap((pp, k) => pp.entregas.filter(e => e.ordem !== (k + 1) * 10).map(e => sb.from("entregas").update({ ordem: (k + 1) * 10 }).eq("id", e.id))));
+    const er = rs.find(r => r.error); if (er) toast("Erro ao mudar a ordem: " + er.error.message); desenhar(); }));
+  tela.querySelectorAll("[data-tirar]").forEach(b => b.addEventListener("click", async () => {
+    const { error } = await sb.from("entregas").update({ carga_id: null }).eq("id", Number(b.dataset.tirar)).eq("status", "pendente");
+    if (error) { toast("Erro: " + error.message); return; } toast("Nota tirada da carga: voltou para Montar carga."); desenhar(); }));
   $("#r-imp").addEventListener("click", () => window.print());
   const salvarVeiculo = async valor => { const placa = valor.toUpperCase().replace(/[^A-Z0-9]/g, "") || null;
     if (placa && !/^[A-Z0-9]{5,8}$/.test(placa)) { toast("Placa inválida."); return; }
@@ -553,6 +563,31 @@ async function telaRomaneio() {
     st.carga = null; toast("Carga desfeita. As notas voltaram para Montar carga."); desenhar(); });
   $("#r-mot").addEventListener("change", async e => { const { error } = await sb.from("cargas").update({ motorista_id: e.target.value || null }).eq("id", carga.id);
     if (error) { toast("Não consegui trocar o motorista: " + error.message); return; } toast("Motorista da viagem trocado."); desenhar(); });
+}
+
+async function telaSeparacao(data) {
+  tela.innerHTML = `<p class="carregando">Carregando…</p>`;
+  const [{ data: cargas }, { data: pess }] = await Promise.all([sb.from("cargas").select("id,data,placa,motorista_id,regiao").eq("data", data).order("id"), sb.from("pessoas").select("id,nome")]);
+  const cs = cargas || [];
+  const { data: ents } = cs.length ? await sb.from("entregas").select("id,carga_id,empresa_id,empresas(codigo,nome,sigla),entrega_itens(codigo,descricao,unidade,quantidade)").in("carga_id", cs.map(c => c.id)) : { data: [] };
+  const nomeC = c => `${c.placa || "sem veículo"}${c.motorista_id ? " · " + (pess?.find(x => x.id === c.motorista_id)?.nome || "") : ""}`;
+  const itens = new Map(); let semItens = 0;
+  for (const e of ents || []) { if (!(e.entrega_itens || []).length) semItens++;
+    for (const it of e.entrega_itens || []) { const k = e.empresa_id + "|" + it.codigo + "|" + it.unidade;
+      if (!itens.has(k)) itens.set(k, { emp: sigla(e.empresas), codigo: it.codigo, descricao: it.descricao, unidade: it.unidade, total: 0, por: {} });
+      const x = itens.get(k), q = Number(it.quantidade || 0); x.total += q; x.por[e.carga_id] = (x.por[e.carga_id] || 0) + q; } }
+  const lista = [...itens.values()].sort((a, b) => (a.emp + a.descricao).localeCompare(b.emp + b.descricao));
+  const q = v => v ? num(v, v % 1 ? 3 : 0) : "";
+  tela.innerHTML = `<div class="fila sem-impr"><button class="bt sec" id="s-volta">← Voltar ao romaneio</button><input type="date" id="s-data" value="${data}" aria-label="Data das viagens"><button class="bt" id="s-imp">Imprimir</button></div>
+    <h1>Separação do dia · ${dataBR(data)}</h1>
+    <p class="sub">${cs.length} carga(s) · produtos somados de todas as notas das cargas deste dia.</p>
+    ${semItens ? `<p class="pequeno sem-impr">${semItens} nota(s) sem itens: importe os XMLs de novo para completar.</p>` : ""}
+    <div class="scroll"><table><thead><tr><th>Emp.</th><th>Código</th><th>Produto</th><th>Un.</th>${cs.map((c, i) => `<th class="v">Carga ${i + 1}<div class="pequeno">${esc(nomeC(c))}</div></th>`).join("")}<th class="v">Total</th></tr></thead><tbody>
+    ${lista.map(x => `<tr><td>${esc(x.emp)}</td><td>${esc(x.codigo)}</td><td>${esc(x.descricao)}</td><td>${esc(x.unidade)}</td>${cs.map(c => `<td class="v">${q(x.por[c.id])}</td>`).join("")}<td class="v"><b>${q(x.total)}</b></td></tr>`).join("") || `<tr><td colspan="${5 + cs.length}" class="vazio">Nenhuma carga com itens nesse dia.</td></tr>`}
+    </tbody></table></div><p class="pequeno">Gerado em ${new Date().toLocaleString("pt-BR")}.</p>`;
+  $("#s-volta").addEventListener("click", () => desenhar());
+  $("#s-imp").addEventListener("click", () => window.print());
+  $("#s-data").addEventListener("change", e => telaSeparacao(e.target.value));
 }
 
 // ---------- Importar XMLs (gestores) ----------
@@ -649,7 +684,11 @@ async function importarNotas(notas, ja) {
 // ---------- Montar carga (gestores) ----------
 async function telaMontar() {
   const st = telaMontar.f || (telaMontar.f = { de: "", ate: "", cidade: "", empresa: "", marcadas: new Set(), viagem: proximoDiaUtil(hoje()) });
-  const { data } = await sb.from("entregas").select("id,empresa_id,nota_k2,valor,volumes,peso_kg,emissao,cliente_id,clientes(nome,cidade,uf,bairro),empresas(codigo,nome,sigla)").is("carga_id", null).eq("status", "pendente").order("emissao").limit(2000);
+  const [{ data }, { data: abertas }, { data: pess }] = await Promise.all([
+    sb.from("entregas").select("id,empresa_id,nota_k2,valor,volumes,peso_kg,emissao,cliente_id,clientes(nome,cidade,uf,bairro),empresas(codigo,nome,sigla)").is("carga_id", null).eq("status", "pendente").order("emissao").limit(2000),
+    sb.from("cargas").select("id,data,placa,motorista_id,regiao").gte("data", addDias(hoje(), -3)).order("data").order("id"),
+    sb.from("pessoas").select("id,nome")]);
+  const nomeP = id => pess?.find(x => x.id === id)?.nome || "";
   const todas = data || [];
   const cidades = [...new Set(todas.map(e => e.clientes?.cidade).filter(Boolean))].sort();
   const vis = todas.filter(e => (!st.de || (e.emissao || "") >= st.de) && (!st.ate || (e.emissao || "") <= st.ate) && (!st.cidade || e.clientes?.cidade === st.cidade) && (!st.empresa || String(e.empresa_id) === st.empresa))
@@ -670,11 +709,13 @@ async function telaMontar() {
     ${vis.map(e => `<tr><td><input type="checkbox" data-id="${e.id}" ${st.marcadas.has(e.id) ? "checked" : ""} aria-label="Incluir NF ${esc(e.nota_k2)}"></td><td><b>${esc(sigla(e.empresas))}</b></td><td>${dataBR(e.emissao)}</td><td>${esc(e.nota_k2)}</td><td>${esc(e.clientes?.nome)}<div class="pequeno">${esc(e.clientes?.bairro || "")}</div></td><td>${esc(e.clientes?.cidade || "")}/${esc(e.clientes?.uf || "")}</td><td class="v">${brl(e.valor)}</td></tr>`).join("") || `<tr><td colspan="7" class="vazio">Nenhuma nota aguardando carga${todas.length ? " com esses filtros" : ". Importe os XMLs em Importar notas"}.</td></tr>`}
     </tbody></table></div>
     <div class="cartao"><b>Marcadas:</b> <span id="m-res">${resumo}</span>
-      <div class="fila"><div><label for="m-viagem">Data da viagem</label><input type="date" id="m-viagem" value="${st.viagem}"></div></div>
-      <p class="erro" id="m-msg"></p><button class="bt" id="m-ok">Criar carga</button></div>`;
+      <div class="fila" style="flex-wrap:wrap"><div style="flex:2 1 16em"><label for="m-destino">Colocar em</label><select id="m-destino"><option value="">Nova carga</option>${(abertas || []).map(c => `<option value="${c.id}" ${String(c.id) === String(st.destino || "") ? "selected" : ""}>Carga existente: ${dataBR(c.data)} · ${esc(c.regiao || "")} · ${esc(c.placa || "sem veículo")}${c.motorista_id ? " · " + esc(nomeP(c.motorista_id)) : ""}</option>`).join("")}</select></div>
+      <div id="m-viagem-box" ${st.destino ? "hidden" : ""}><label for="m-viagem">Data da viagem</label><input type="date" id="m-viagem" value="${st.viagem}"></div></div>
+      <p class="erro" id="m-msg"></p><button class="bt" id="m-ok">${st.destino ? "Adicionar à carga" : "Criar carga"}</button></div>`;
   const f = (id, k) => $(id).addEventListener("change", e => { st[k] = e.target.value; desenhar(); });
   f("#m-de", "de"); f("#m-ate", "ate"); f("#m-cid", "cidade"); f("#m-emp", "empresa");
   $("#m-viagem").addEventListener("change", e => st.viagem = e.target.value);
+  $("#m-destino").addEventListener("change", e => { st.destino = e.target.value; $("#m-viagem-box").hidden = !!st.destino; $("#m-ok").textContent = st.destino ? "Adicionar à carga" : "Criar carga"; });
   tela.querySelectorAll("[data-id]").forEach(c => c.addEventListener("change", () => { const id = Number(c.dataset.id); c.checked ? st.marcadas.add(id) : st.marcadas.delete(id); const t = $("#m-tudo"); t.checked = vis.every(e => st.marcadas.has(e.id)); t.indeterminate = !t.checked && vis.some(e => st.marcadas.has(e.id));
     const m = todas.filter(e => st.marcadas.has(e.id)); $("#m-res").textContent = `${m.length} notas · ${new Set(m.map(e => e.cliente_id)).size} clientes · ${num(soma(m, "volumes"))} vol. · ${num(soma(m, "peso_kg"), 1)} kg · ${brl(soma(m, "valor"))}`; }));
   const tudo = $("#m-tudo"); tudo.indeterminate = vis.some(e => st.marcadas.has(e.id)) && !tudo.checked;
@@ -684,18 +725,24 @@ async function telaMontar() {
   $("#m-ok").addEventListener("click", async ev => {
     const sel = todas.filter(e => st.marcadas.has(e.id)); const viagem = $("#m-viagem").value;
     if (!sel.length) { $("#m-msg").textContent = "Marque pelo menos uma nota."; return; }
-    if (!viagem) { $("#m-msg").textContent = "Escolha a data da viagem."; return; }
-    const btn = ev.target; btn.disabled = true; btn.textContent = "Criando…";
+    const destino = Number(st.destino) || null;
+    if (!destino && !viagem) { $("#m-msg").textContent = "Escolha a data da viagem."; return; }
+    const btn = ev.target; btn.disabled = true; btn.textContent = destino ? "Adicionando…" : "Criando…";
+    let r = { data: { id: destino } }, nova = !destino;
     try {
-      const r = await sb.from("cargas").insert({ data: viagem, placa: null, motorista_id: null, ufs: [...new Set(sel.map(e => e.clientes?.uf).filter(Boolean))], regiao: [...new Set(sel.map(e => e.clientes?.cidade).filter(Boolean))].join(", "), origem: "xml", criado_por: eu.id }).select("id").single();
-      if (r.error) throw r.error;
+      let base = 0; const jaNaCarga = new Map();
+      if (destino) { const { data: ex } = await sb.from("entregas").select("cliente_id,ordem").eq("carga_id", destino); (ex || []).forEach(x => { base = Math.max(base, x.ordem || 0); if (!jaNaCarga.has(x.cliente_id)) jaNaCarga.set(x.cliente_id, x.ordem); }); }
+      else { r = await sb.from("cargas").insert({ data: viagem, placa: null, motorista_id: null, ufs: [...new Set(sel.map(e => e.clientes?.uf).filter(Boolean))], regiao: [...new Set(sel.map(e => e.clientes?.cidade).filter(Boolean))].join(", "), origem: "xml", criado_por: eu.id }).select("id").single();
+        if (r.error) throw r.error; }
       const ord = [...sel].sort((a, b) => ((a.clientes?.cidade || "") + (a.clientes?.bairro || "") + (a.clientes?.nome || "")).localeCompare((b.clientes?.cidade || "") + (b.clientes?.bairro || "") + (b.clientes?.nome || "")));
-      const ordemCli = new Map(); ord.forEach(e => { if (!ordemCli.has(e.cliente_id)) ordemCli.set(e.cliente_id, (ordemCli.size + 1) * 10); });
+      const ordemCli = new Map(jaNaCarga); ord.forEach(e => { if (!ordemCli.has(e.cliente_id)) { base += 10; ordemCli.set(e.cliente_id, base); } });
       for (const [cid, ordem] of ordemCli) { const ids = sel.filter(e => e.cliente_id === cid).map(e => e.id);
         const { error } = await sb.from("entregas").update({ carga_id: r.data.id, ordem }).in("id", ids).is("carga_id", null);
-        if (error) { await sb.from("entregas").update({ carga_id: null }).eq("carga_id", r.data.id); await sb.from("cargas").delete().eq("id", r.data.id); throw error; } }
+        if (error) { if (nova) { await sb.from("entregas").update({ carga_id: null }).eq("carga_id", r.data.id); await sb.from("cargas").delete().eq("id", r.data.id); } throw error; } }
+      if (destino) { const { data: tudo } = await sb.from("entregas").select("clientes(cidade,uf)").eq("carga_id", destino);
+        await sb.from("cargas").update({ ufs: [...new Set((tudo || []).map(x => x.clientes?.uf).filter(Boolean))], regiao: [...new Set((tudo || []).map(x => x.clientes?.cidade).filter(Boolean))].join(", ") }).eq("id", destino); }
       st.marcadas.clear();
-      telaRomaneio.f = { data: viagem, carga: r.data.id }; aba = "romaneio"; montarAbas(); desenhar(); toast("Carga criada. Escolha o veículo e o motorista.");
+      st.destino = ""; telaRomaneio.f = { carga: r.data.id }; aba = "romaneio"; montarAbas(); desenhar(); toast(nova ? "Carga criada. Escolha o veículo e o motorista." : "Notas adicionadas à carga.");
     } catch (er) { console.error(er); btn.disabled = false; btn.textContent = "Tentar de novo"; $("#m-msg").textContent = "Erro: " + er.message; }
   });
 }
