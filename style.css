@@ -86,3 +86,5 @@ tr.item-sem-peso td{background:#fff8ee}
 .selo.variavel{background:#e8f0fb;color:#1f4f8a;border:1px solid #b5cbe9}
 @media print{.selo.variavel{border:1px solid #000;color:#000;background:none}}
 .origem-peso{color:#777;font-size:.78em;white-space:nowrap}
+.so-impr{display:none}
+@media print{.so-impr{display:block}.cartao{break-inside:avoid;page-break-inside:avoid}h2{break-after:avoid}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}details:not([open])>*:not(summary){display:none}details>summary{list-style:none}}

@@ -1026,11 +1026,16 @@ async function telaCargasTeste() {
       return `<tr><td>${esc(p.cliente_nome || "")}</td><td>${esc(String(p.id))}</td><td>${esc(n.nota_k2 || "")}</td><td class="v">${num(w.kg, 1)}</td><td class="v">${num(kn, 1)}</td><td class="v">${w.kg ? num((kn - w.kg) / w.kg * 100, 1) + "%" : "—"}</td><td class="v">${num(w.kgVar, 1)} → ${num(kv, 1)}</td></tr>`; }).join("");
     provaHtml = `<h2>Prova de peso: pedido antes de faturar × nota</h2><p class="sub">Compara a quantidade do pedido guardada antes do faturamento com o peso da nota importada. Só pedidos cuja nota casou por CNPJ e valor.</p>
       <p><b>${prova.length} pedidos:</b> pedido ${num(sp, 0)} kg × nota ${num(sn, 0)} kg (${sp ? num((sn - sp) / sp * 100, 1) : 0}%). Só peso variável: ${num(spv, 0)} kg × ${num(snv, 0)} kg.</p>
-      <details><summary>Ver pedido a pedido</summary><div class="scroll"><table><thead><tr><th>Cliente</th><th>Pedido</th><th>Nota</th><th class="v">Kg pedido</th><th class="v">Kg nota</th><th class="v">Dif.</th><th class="v">Variável (pedido → nota)</th></tr></thead><tbody>${linhas}</tbody></table></div></details>`;
+      <details class="abre-impr"><summary class="sem-impr">Ver pedido a pedido</summary><div class="scroll"><table><thead><tr><th>Cliente</th><th>Pedido</th><th>Nota</th><th class="v">Kg pedido</th><th class="v">Kg nota</th><th class="v">Dif.</th><th class="v">Variável (pedido → nota)</th></tr></thead><tbody>${linhas}</tbody></table></div></details>`;
   }
-  tela.innerHTML = `<h1>Cargas pelos pedidos do Velis <span class="selo semplaca">teste</span></h1>
-    <p class="alerta">Teste: só lê os pedidos do Velis. Não cria carga, não mexe nas notas da fila nem no Velis. A Santa Massa <b>não</b> está aqui (o Velis só tem a Avícola): o peso dela entra a mais no caminhão.</p>
-    <div class="cartao"><div class="fila" style="flex-wrap:wrap;align-items:flex-end">
+  const leitura = sinc?.ultima_ok ? new Date(sinc.ultima_ok).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "não lida";
+  const fmtDH = v => v ? new Date(v).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "agora";
+  tela.innerHTML = `<div class="fila sem-impr" style="justify-content:flex-end"><button class="bt sec" id="ct-pdf">Gerar PDF</button></div>
+    <h1>Cargas pelos pedidos do Velis <span class="selo semplaca">teste</span></h1>
+    <p class="so-impr"><b>Pedidos de ${esc(fmtDH(st.desde))} até ${esc(fmtDH(st.ate))}</b> · leitura do Velis em ${esc(leitura)} · referência ${num(ref)} kg por caminhão (um Bongo) · impresso em ${esc(new Date().toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }))}</p>
+    <p class="alerta sem-impr">Teste: só lê os pedidos do Velis. Não cria carga, não mexe nas notas da fila nem no Velis. A Santa Massa <b>não</b> está aqui (o Velis só tem a Avícola): o peso dela entra a mais no caminhão.</p>
+    <p class="alerta so-impr">Teste da sugestão de cargas pelos pedidos do Velis, antes do faturamento. Só leitura: nada foi criado nem alterado. Pesos estimados pelos pedidos. A Santa Massa <b>não</b> está somada (o Velis só tem a Avícola): o peso dela entra a mais no caminhão.</p>
+    <div class="cartao sem-impr"><div class="fila" style="flex-wrap:wrap;align-items:flex-end">
       <div style="flex:1 1 11em"><label for="ct-de">Pedidos desde <span class="pequeno">(padrão: 17h da véspera da última nota importada)</span></label><input id="ct-de" type="datetime-local" value="${esc(st.desde)}"></div>
       <div style="flex:1 1 11em"><label for="ct-ate">até (vazio = agora)</label><input id="ct-ate" type="datetime-local" value="${esc(st.ate)}"></div>
       <div style="flex:0 1 10em"><label for="ct-ref">Referência por caminhão (kg)</label><input id="ct-ref" type="number" min="100" step="50" value="${esc(String(st.ref))}"></div>
@@ -1044,21 +1049,22 @@ async function telaCargasTeste() {
       return `<div class="cartao"><h2 style="margin-top:0">${nomeCarga(c)}${c.semRegiao ? ' <span class="selo semplaca">cidade sem região</span>' : ""}</h2>
       <p><b>${num(c.kg, 0)} kg</b>${kv ? ` · peso variável ${num(kv, 0)} kg (±${num(kv * MARGEM_VAR, 0)} kg)` : ""} · ${c.cl.length} cliente(s), ${c.cl.reduce((t, x) => t + x.peds.length, 0)} pedido(s)${sem ? ` · <span class="selo semplaca">${sem} item(ns) sem peso</span>` : ""}</p>
       ${(() => { const cv = cabeEm(c.kg); return cv.length ? `<p class="pequeno">Menor veículo cadastrado que comporta: <b>${cv.map(v => esc(inic(v.placa)) + " (" + esc(v.placa) + ")").join(" ou ")}</b>, ${num(Number(cv[0].capacidade_kg))} kg${c.kg > Number(cv[0].capacidade_kg) * 0.9 ? " — perto do limite" : ""}.</p>` : `<p class="alerta">Nenhum veículo cadastrado comporta ${num(c.kg, 0)} kg.</p>`; })()}
-      ${barraOcupacao(c.kg, ref)}<p class="pequeno">Barra contra a referência de ${num(ref)} kg (um Bongo). + Santa Massa, se for no mesmo caminhão.</p>
+      ${barraOcupacao(c.kg, ref)}<p class="pequeno sem-impr">Barra contra a referência de ${num(ref)} kg (um Bongo). + Santa Massa, se for no mesmo caminhão.</p>
       ${c.kg > ref ? `<p class="alerta">Passa de ${num(ref)} kg: mais de um Bongo.</p>` : c.kg > REF_BONGO_ALERTA && ref === REF_BONGO ? `<p class="alerta pequeno">Perto do limite de um Bongo (${num(REF_BONGO_ALERTA)} a ${num(REF_BONGO)} kg).</p>` : ""}
       ${c.aviso ? `<p class="alerta">${esc(c.aviso)}</p>` : ""}
-      <div class="scroll"><table><thead><tr><th>Cliente</th><th>Cidade</th><th>Pedidos</th><th>Situação</th><th class="v">Kg</th><th>Mover para</th></tr></thead><tbody>
+      <div class="scroll"><table><thead><tr><th>Cliente</th><th>Cidade</th><th>Pedidos</th><th>Situação</th><th class="v">Kg</th><th class="sem-impr">Mover para</th></tr></thead><tbody>
       ${c.cl.sort((a, b) => (a.cidade + a.nome).localeCompare(b.cidade + b.nome)).map(x => `<tr><td>${esc(x.nome || "")}${x.sem ? `<div class="pequeno alerta">sem peso: ${x.semLista.map(i => esc(i.codigo + " " + (i.descricao || "") + " (" + (i.unidade || "?") + ")")).join("; ")}</div>` : ""}</td><td>${esc(x.cidade)}</td><td>${x.peds.map(p => esc(String(p.id))).join(", ")}</td><td>${[...new Set(x.peds.map(situ))].map(s => esc(NOME_SIT[s])).join(", ")}</td><td class="v">${num(x.kg, 0)}${x.kgVar ? `<div class="pequeno origem-peso">${num(x.kgVar, 0)} variável</div>` : ""}</td>
-        <td><select data-mov="${esc(x.chave)}" aria-label="Mover ${esc(x.nome || "")}"><option value="">—</option>${cargas.filter(o => o !== c).map(o => `<option value="${esc(o.chave)}">${nomeCarga(o)}</option>`).join("")}</select></td></tr>`).join("")}
+        <td class="sem-impr"><select data-mov="${esc(x.chave)}" aria-label="Mover ${esc(x.nome || "")}"><option value="">—</option>${cargas.filter(o => o !== c).map(o => `<option value="${esc(o.chave)}">${nomeCarga(o)}</option>`).join("")}</select></td></tr>`).join("")}
       </tbody></table></div></div>`; }).join("") || `<p class="vazio">Nenhum pedido em aberto nesse período.</p>`}
-    ${Object.keys(st.mov).length ? `<p><button class="bt sec mini" id="ct-desf">Desfazer os ajustes</button></p>` : ""}
+    ${Object.keys(st.mov).length ? `<p class="sem-impr"><button class="bt sec mini" id="ct-desf">Desfazer os ajustes</button></p>` : ""}
     ${provaHtml}
-    <details><summary>Regiões por cidade (${(regs || []).length})</summary>
+    <details class="sem-impr"><summary>Regiões por cidade (${(regs || []).length})</summary>
       <p class="sub">Define em que carga cada cidade cai. Máx. caminhões vazio = quantos a referência pedir.</p>
       <div class="fila" style="flex-wrap:wrap;align-items:flex-end"><div style="flex:1 1 12em"><label for="rg-cid">Cidade</label><input id="rg-cid" placeholder="ex.: TAUBATE"></div><div style="flex:1 1 12em"><label for="rg-reg">Região</label><input id="rg-reg" list="rg-lista"><datalist id="rg-lista">${[...new Set((regs || []).map(r => r.regiao))].map(r => `<option value="${esc(r)}">`).join("")}</datalist></div><div style="flex:0 0 8em"><label for="rg-max">Máx. caminhões</label><input id="rg-max" type="number" min="1" step="1"></div><div><button class="bt mini" id="rg-ok">Salvar</button></div></div>
       <div class="scroll"><table><thead><tr><th>Cidade</th><th>Região</th><th class="v">Máx.</th></tr></thead><tbody>${(regs || []).map(r => `<tr><td>${esc(r.cidade)}</td><td>${esc(r.regiao)}</td><td class="v">${r.max_caminhoes ?? ""}</td></tr>`).join("")}</tbody></table></div></details>`;
   const ler = () => { st.desde = $("#ct-de").value || st.desde; st.ate = $("#ct-ate").value; st.ref = Number($("#ct-ref").value) || 1800; st.aguard = $("#ct-ag").checked; st.fat = $("#ct-fat").checked; };
   $("#ct-ok").addEventListener("click", () => { ler(); desenhar(); });
+  $("#ct-pdf").addEventListener("click", () => { tela.querySelectorAll("details.abre-impr").forEach(d => d.open = true); window.print(); });
   $("#ct-ag").addEventListener("change", () => { ler(); desenhar(); });
   $("#ct-fat").addEventListener("change", () => { ler(); desenhar(); });
   $("#ct-ler").addEventListener("click", async ev => { ler(); ev.target.disabled = true; ev.target.textContent = "Lendo o Velis…";
