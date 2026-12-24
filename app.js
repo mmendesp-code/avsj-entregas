@@ -970,7 +970,13 @@ function inicioPadraoPedidos() { // último dia útil antes de hoje, 17h
   const d = new Date(); d.setDate(d.getDate() - 1); while ([0, 6].includes(d.getDay())) d.setDate(d.getDate() - 1);
   return d.toISOString().slice(0, 10) + "T17:00";
 }
+async function inicioPelasNotas() { // pedidos depois das 17h do dia anterior à última nota importada: os de antes já viraram nota
+  const { data } = await sb.from("entregas").select("emissao").eq("empresa_id", 1).not("emissao", "is", null).order("emissao", { ascending: false }).limit(1);
+  const ult = data?.[0]?.emissao; if (!ult) return inicioPadraoPedidos();
+  return addDias(ult, -1) + "T17:00";
+}
 async function telaCargasTeste() {
+  if (!telaCargasTeste.st) telaCargasTeste.st = { desde: await inicioPelasNotas(), ate: "", ref: 1790, aguard: true, fat: false, mov: {} };
   const st = telaCargasTeste.st || (telaCargasTeste.st = { desde: inicioPadraoPedidos(), ate: "", ref: 1790, aguard: true, fat: false, mov: {} });
   tela.innerHTML = `<p class="vazio">Carregando pedidos…</p>`;
   const desde = st.desde.replace("T", " "), ate = st.ate ? st.ate.replace("T", " ") : "9999";
@@ -1025,7 +1031,7 @@ async function telaCargasTeste() {
   tela.innerHTML = `<h1>Cargas pelos pedidos do Velis <span class="selo semplaca">teste</span></h1>
     <p class="alerta">Teste: só lê os pedidos do Velis. Não cria carga, não mexe nas notas da fila nem no Velis. A Santa Massa <b>não</b> está aqui (o Velis só tem a Avícola): o peso dela entra a mais no caminhão.</p>
     <div class="cartao"><div class="fila" style="flex-wrap:wrap;align-items:flex-end">
-      <div style="flex:1 1 11em"><label for="ct-de">Pedidos desde</label><input id="ct-de" type="datetime-local" value="${esc(st.desde)}"></div>
+      <div style="flex:1 1 11em"><label for="ct-de">Pedidos desde <span class="pequeno">(padrão: 17h da véspera da última nota importada)</span></label><input id="ct-de" type="datetime-local" value="${esc(st.desde)}"></div>
       <div style="flex:1 1 11em"><label for="ct-ate">até (vazio = agora)</label><input id="ct-ate" type="datetime-local" value="${esc(st.ate)}"></div>
       <div style="flex:0 1 10em"><label for="ct-ref">Referência por caminhão (kg)</label><input id="ct-ref" type="number" min="100" step="50" value="${esc(String(st.ref))}"></div>
       <div style="flex:0 0 auto"><button class="bt sec" id="ct-ok">Recalcular</button></div>
