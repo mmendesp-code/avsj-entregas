@@ -1016,6 +1016,9 @@ async function telaCargasTeste() {
   // Prova de peso: pedido (foto antes de faturar) x nota
   const prova = (peds || []).filter(p => p.itens_originais && casa.has(p.id));
   let provaHtml = "";
+  const comFoto = (peds || []).filter(p => p.itens_originais), semPar = comFoto.filter(p => !casa.has(p.id));
+  const semParAg = semPar.filter(p => situ(p) === "aguardando").length, semParAp = semPar.length - semParAg;
+  const usadas = new Set([...casa.values()].map(n => n.id)), notasSemPar = notas.filter(n => !usadas.has(n.id)).length;
   if (prova.length) {
     const ids = prova.map(p => casa.get(p.id).id);
     const { data: its } = await sb.from("entrega_itens").select("entrega_id,codigo,peso_kg").in("entrega_id", ids);
@@ -1024,9 +1027,11 @@ async function telaCargasTeste() {
     const linhas = prova.map(p => { const n = casa.get(p.id), w = pesoPedidoVelis(p.itens_originais, manual, velis), kn = Number(n.peso_calc_kg || 0), kv = varNota[n.id] || 0;
       sp += w.kg; sn += kn; spv += w.kgVar; snv += kv;
       return `<tr><td>${esc(p.cliente_nome || "")}</td><td>${esc(String(p.id))}</td><td>${esc(n.nota_k2 || "")}</td><td class="v">${num(w.kg, 1)}</td><td class="v">${num(kn, 1)}</td><td class="v">${w.kg ? num((kn - w.kg) / w.kg * 100, 1) + "%" : "—"}</td><td class="v">${num(w.kgVar, 1)} → ${num(kv, 1)}</td></tr>`; }).join("");
-    provaHtml = `<h2>Prova de peso: pedido antes de faturar × nota</h2><p class="sub">Compara a quantidade do pedido guardada antes do faturamento com o peso da nota importada. Só pedidos cuja nota casou por CNPJ e valor.</p>
+    provaHtml = `<div class="sem-impr"><h2>Prova de peso: pedido antes de faturar × nota</h2><p class="sub">Compara a quantidade do pedido guardada antes do faturamento com o peso da nota importada. Só pedidos cuja nota casou por CNPJ e valor.</p>
+      <p class="alerta pequeno">Limitação: o par pedido × nota é feito por CNPJ e valor (±1%). Se o valor bate, a quantidade quase sempre bate também, então o peso igual aqui é esperado e <b>ainda não prova</b> o peso. Pedidos que mudaram de quantidade no faturamento mudam de valor e ficam sem par. A prova de verdade é o peso variável (carnes pesadas na separação), que só aparece quando houver item pesável casado.</p>
+      <p class="pequeno">Sem par: <b>${semPar.length} de ${comFoto.length} pedidos</b> com foto antes de faturar (${semParAg} aguardando aprovação, ${semParAp} aprovados sem nota casada) e <b>${notasSemPar} de ${notas.length} notas</b> do período sem pedido casado. A diferença de quantidade desses não entra na conta acima.</p>
       <p><b>${prova.length} pedidos:</b> pedido ${num(sp, 0)} kg × nota ${num(sn, 0)} kg (${sp ? num((sn - sp) / sp * 100, 1) : 0}%). Só peso variável: ${num(spv, 0)} kg × ${num(snv, 0)} kg.</p>
-      <details class="abre-impr"><summary class="sem-impr">Ver pedido a pedido</summary><div class="scroll"><table><thead><tr><th>Cliente</th><th>Pedido</th><th>Nota</th><th class="v">Kg pedido</th><th class="v">Kg nota</th><th class="v">Dif.</th><th class="v">Variável (pedido → nota)</th></tr></thead><tbody>${linhas}</tbody></table></div></details>`;
+      <details><summary>Ver pedido a pedido</summary><div class="scroll"><table><thead><tr><th>Cliente</th><th>Pedido</th><th>Nota</th><th class="v">Kg pedido</th><th class="v">Kg nota</th><th class="v">Dif.</th><th class="v">Variável (pedido → nota)</th></tr></thead><tbody>${linhas}</tbody></table></div></details></div>`;
   }
   const leitura = sinc?.ultima_ok ? new Date(sinc.ultima_ok).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "não lida";
   const fmtDH = v => v ? new Date(v).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "agora";
@@ -1048,7 +1053,8 @@ async function telaCargasTeste() {
     ${cargas.map(c => { const kv = c.cl.reduce((t, x) => t + x.kgVar, 0), sem = c.cl.reduce((t, x) => t + x.sem, 0);
       return `<div class="cartao"><h2 style="margin-top:0">${nomeCarga(c)}${c.semRegiao ? ' <span class="selo semplaca">cidade sem região</span>' : ""}</h2>
       <p><b>${num(c.kg, 0)} kg</b>${kv ? ` · peso variável ${num(kv, 0)} kg (±${num(kv * MARGEM_VAR, 0)} kg)` : ""} · ${c.cl.length} cliente(s), ${c.cl.reduce((t, x) => t + x.peds.length, 0)} pedido(s)${sem ? ` · <span class="selo semplaca">${sem} item(ns) sem peso</span>` : ""}</p>
-      ${(() => { const cv = cabeEm(c.kg); return cv.length ? `<p class="pequeno">Menor veículo cadastrado que comporta: <b>${cv.map(v => esc(inic(v.placa)) + " (" + esc(v.placa) + ")").join(" ou ")}</b>, ${num(Number(cv[0].capacidade_kg))} kg${c.kg > Number(cv[0].capacidade_kg) * 0.9 ? " — perto do limite" : ""}.</p>` : `<p class="alerta">Nenhum veículo cadastrado comporta ${num(c.kg, 0)} kg.</p>`; })()}
+      ${(() => { const cv = cabeEm(c.kg); const nomeV = v => { const d = v.descricao || ""; return /conferir/i.test(d) ? (/^van/i.test(d) ? "uma van" : /^bongo/i.test(d) ? "um Bongo" : "um veículo") : inic(v.placa) + " (" + v.placa + ")"; };
+        return cv.length ? `<p class="pequeno">Menor veículo cadastrado que comporta: <b>${[...new Set(cv.map(nomeV))].map(esc).join(" ou ")}</b> (${num(Number(cv[0].capacidade_kg))} kg)${c.kg > Number(cv[0].capacidade_kg) * 0.9 ? " — perto do limite" : ""}.</p>` : `<p class="alerta">Nenhum veículo cadastrado comporta ${num(c.kg, 0)} kg.</p>`; })()}
       ${barraOcupacao(c.kg, ref)}<p class="pequeno sem-impr">Barra contra a referência de ${num(ref)} kg (um Bongo). + Santa Massa, se for no mesmo caminhão.</p>
       ${c.kg > ref ? `<p class="alerta">Passa de ${num(ref)} kg: mais de um Bongo.</p>` : c.kg > REF_BONGO_ALERTA && ref === REF_BONGO ? `<p class="alerta pequeno">Perto do limite de um Bongo (${num(REF_BONGO_ALERTA)} a ${num(REF_BONGO)} kg).</p>` : ""}
       ${c.aviso ? `<p class="alerta">${esc(c.aviso)}</p>` : ""}
@@ -1064,7 +1070,7 @@ async function telaCargasTeste() {
       <div class="scroll"><table><thead><tr><th>Cidade</th><th>Região</th><th class="v">Máx.</th></tr></thead><tbody>${(regs || []).map(r => `<tr><td>${esc(r.cidade)}</td><td>${esc(r.regiao)}</td><td class="v">${r.max_caminhoes ?? ""}</td></tr>`).join("")}</tbody></table></div></details>`;
   const ler = () => { st.desde = $("#ct-de").value || st.desde; st.ate = $("#ct-ate").value; st.ref = Number($("#ct-ref").value) || 1800; st.aguard = $("#ct-ag").checked; st.fat = $("#ct-fat").checked; };
   $("#ct-ok").addEventListener("click", () => { ler(); desenhar(); });
-  $("#ct-pdf").addEventListener("click", () => { tela.querySelectorAll("details.abre-impr").forEach(d => d.open = true); window.print(); });
+  $("#ct-pdf").addEventListener("click", () => { window.print(); });
   $("#ct-ag").addEventListener("change", () => { ler(); desenhar(); });
   $("#ct-fat").addEventListener("change", () => { ler(); desenhar(); });
   $("#ct-ler").addEventListener("click", async ev => { ler(); ev.target.disabled = true; ev.target.textContent = "Lendo o Velis…";
