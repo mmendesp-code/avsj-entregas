@@ -10,7 +10,7 @@ const brl = v => Number(v || 0).toLocaleString("pt-BR", { style: "currency", cur
 const hoje = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const dataBR = s => s ? s.slice(0, 10).split("-").reverse().join("/") : "";
 const horaBR = s => s ? new Date(s).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
-const NOME_STATUS = { pendente: "Pendente", entregue: "Entregue", nao_entregue: "Não entregue", parcial: "Parcial", retornar: "Retornar" };
+const NOME_STATUS = { pendente: "Pendente", entregue: "Entregue", nao_entregue: "Não entregue", parcial: "Parcial", retornar: "Retornar", retirado: "Cliente retirou" };
 const NOME_PAPEL = { motorista: "Motorista", vendedor: "Vendedor", gestor: "Gestor", logistica: "Logística" };
 const NOME_ACAO = { ligou: "Ligou", visitou: "Visitou", remarcou: "Remarcou", cancelou: "Cancelou", outro: "Outro" };
 
@@ -749,7 +749,8 @@ async function telaMontar() {
       <div class="fila" style="flex-wrap:wrap"><div style="flex:2 1 16em"><label for="m-destino">Colocar em</label><select id="m-destino"><option value="">Nova carga</option>${(abertas || []).map(c => `<option value="${c.id}" ${String(c.id) === String(st.destino || "") ? "selected" : ""}>Carga existente: ${dataBR(c.data)} · ${esc(c.regiao || "")} · ${esc(c.placa || "sem veículo")}${c.motorista_id ? " · " + esc(nomeP(c.motorista_id)) : ""} · ${kg(pesoCarga(c))}${capDe(c.placa) ? " de " + kg(capDe(c.placa)) : ""}</option>`).join("")}</select></div>
       <div id="m-viagem-box" ${st.destino ? "hidden" : ""}><label for="m-viagem">Data da viagem</label><input type="date" id="m-viagem" value="${st.viagem}"></div></div>
       <div id="m-ocup"></div>
-      <p class="erro" id="m-msg"></p><button class="bt" id="m-ok">${st.destino ? "Adicionar à carga" : "Criar carga"}</button></div>`;
+      <p class="erro" id="m-msg"></p><div class="fila" style="flex-wrap:wrap;gap:.5em"><button class="bt" id="m-ok">${st.destino ? "Adicionar à carga" : "Criar carga"}</button><button class="bt sec" id="m-retira" title="O cliente buscou a mercadoria na empresa: a nota sai da fila sem ir para caminhão">Cliente retira</button></div></div>
+    <details class="cartao" id="m-ret"><summary>Notas marcadas como "cliente retira" (últimos 15 dias)</summary><div id="m-ret-lista" class="pequeno">Carregando…</div></details>`;
   const f = (id, k) => $(id).addEventListener("change", e => { st[k] = e.target.value; desenhar(); });
   f("#m-de", "de"); f("#m-ate", "ate"); f("#m-cid", "cidade"); f("#m-emp", "empresa");
   $("#m-viagem").addEventListener("change", e => st.viagem = e.target.value);
@@ -764,6 +765,24 @@ async function telaMontar() {
   tudo.addEventListener("change", () => { vis.forEach(e => tudo.checked ? st.marcadas.add(e.id) : st.marcadas.delete(e.id)); desenhar(); });
   $("#m-todas").addEventListener("click", () => { vis.forEach(e => st.marcadas.add(e.id)); desenhar(); });
   $("#m-nenhuma").addEventListener("click", () => { st.marcadas.clear(); desenhar(); });
+  $("#m-retira").addEventListener("click", async ev => {
+    const sel = todas.filter(e => st.marcadas.has(e.id));
+    if (!sel.length) { $("#m-msg").textContent = "Marque as notas que o cliente buscou na empresa."; return; }
+    if (!confirm(`Marcar ${sel.length} nota(s) como "cliente retira"? Elas saem da fila de carga e não vão para o motorista.`)) return;
+    ev.target.disabled = true;
+    const { error } = await sb.from("entregas").update({ status: "retirado", marcado_em: new Date().toISOString(), observacao: "Cliente retirou na empresa", marcado_por: eu.id }).in("id", sel.map(e => e.id)).is("carga_id", null).eq("status", "pendente");
+    if (error) { ev.target.disabled = false; $("#m-msg").textContent = "Erro: " + error.message; return; }
+    st.marcadas.clear(); toast(`${sel.length} nota(s) marcadas como "cliente retira".`); telaMontar();
+  });
+  $("#m-ret").addEventListener("toggle", async () => {
+    if (!$("#m-ret").open) return;
+    const { data, error } = await sb.from("entregas").select("id,nota_k2,marcado_em,clientes(nome,cidade),empresas(codigo,nome,sigla)").eq("status", "retirado").is("carga_id", null).gte("marcado_em", addDias(hoje(), -15)).order("marcado_em", { ascending: false }).limit(300);
+    const box = $("#m-ret-lista"); if (error) { box.textContent = "Erro: " + error.message; return; }
+    box.innerHTML = (data || []).length ? `<table><tbody>${data.map(e => `<tr><td>${esc(sigla(e.empresas))} NF ${esc(e.nota_k2)}</td><td>${esc(e.clientes?.nome)}<div class="pequeno">${esc(e.clientes?.cidade || "")}</div></td><td>${dataBR((e.marcado_em || "").slice(0, 10))}</td><td><button class="link" data-volta="${e.id}">voltar para a fila</button></td></tr>`).join("")}</tbody></table>` : "Nenhuma.";
+    box.querySelectorAll("[data-volta]").forEach(b => b.addEventListener("click", async () => {
+      const { error: er } = await sb.from("entregas").update({ status: "pendente", marcado_em: null, observacao: null, marcado_por: null }).eq("id", Number(b.dataset.volta)).eq("status", "retirado");
+      if (er) { toast("Erro: " + er.message); return; } toast("Nota de volta na fila de carga."); telaMontar(); }));
+  });
   $("#m-ok").addEventListener("click", async ev => {
     const sel = todas.filter(e => st.marcadas.has(e.id)); const viagem = $("#m-viagem").value;
     if (!sel.length) { $("#m-msg").textContent = "Marque pelo menos uma nota."; return; }
