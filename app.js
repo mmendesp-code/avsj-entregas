@@ -631,7 +631,11 @@ function pesoItem(it, manual, empresaId) {
   const m = manual[empresaId + "|" + it.codigo];
   if (un === "KG") return { peso_kg: q, peso_origem: "kg" };
   if (m) return { peso_kg: Math.round(q * m * 1000) / 1000, peso_origem: "manual" };
-  if (un === "CX") return { peso_kg: null, peso_origem: null };
+  if (un === "CX") { // caixa: só quando a descrição diz o conteúdo, ex. "10B/400GR" = 10 x 400 g
+    const c = (it.descricao || "").toUpperCase().match(/(\d+)\s*(?:B|P|PC|PCT|PT|UN|SC)?\s*[\/X]\s*(\d+(?:[.,]\d+)?)\s*(KG|K|GR|G)\b/);
+    const vc = c ? Number(c[1]) * Number(c[2].replace(",", ".")) * (c[3].startsWith("K") ? 1 : 0.001) : 0;
+    return vc > 0 ? { peso_kg: Math.round(q * vc * 1000) / 1000, peso_origem: "descricao" } : { peso_kg: null, peso_origem: null };
+  }
   const r = (it.descricao || "").toUpperCase().match(/(\d+(?:[.,]\d+)?)\s*(KG|K|GR|G)\b/);
   if (!r) return { peso_kg: null, peso_origem: null };
   const v = Number(r[1].replace(",", ".")) * (r[2].startsWith("K") ? 1 : 0.001);
