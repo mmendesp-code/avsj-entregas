@@ -514,8 +514,8 @@ async function telaRomaneio() {
   const itens = new Map();
   for (const e of l) for (const it of e.entrega_itens || []) {
     const k = e.empresa_id + "|" + it.codigo + "|" + it.unidade;
-    if (!itens.has(k)) itens.set(k, { emp: e.empresas?.nome, codigo: it.codigo, descricao: it.descricao, unidade: it.unidade, q: 0, v: 0 });
-    const x = itens.get(k); x.q += Number(it.quantidade || 0); x.v += Number(it.valor || 0);
+    if (!itens.has(k)) itens.set(k, { emp: e.empresas?.nome, codigo: it.codigo, descricao: it.descricao, unidade: it.unidade, q: 0, v: 0, kg: 0, sem: 0 });
+    const x = itens.get(k); x.q += Number(it.quantidade || 0); x.v += Number(it.valor || 0); if (it.peso_kg == null) x.sem++; else x.kg += Number(it.peso_kg);
   }
   const listaItens = [...itens.values()].sort((a, b) => (a.emp + a.descricao).localeCompare(b.emp + b.descricao));
   const semItens = l.filter(e => !(e.entrega_itens || []).length).length;
@@ -537,8 +537,8 @@ async function telaRomaneio() {
     <tr><th>Total da carga</th><th class="v">${paradas.length}</th><th class="v">${l.length}</th><th class="v">${num(soma(l, "volumes"))}</th><th class="v">${num(soma(l, "peso_calc_kg"), 0)}</th><th class="v">${brl(soma(l, "valor"))}</th></tr></tbody></table></div>
     <h2>Itens para carregar</h2>
     ${semItens ? `<p class="pequeno sem-impr">${semItens} nota(s) sem itens: foram importadas antes desta versão. Importe os XMLs de novo para completar (não duplica).</p>` : ""}
-    <div class="scroll"><table><thead><tr>${emps.length > 1 ? "<th>Empresa</th>" : ""}<th>Código</th><th>Produto</th><th>Un.</th><th class="v">Quantidade</th><th class="v esconde-cel">Valor</th></tr></thead><tbody>
-    ${listaItens.map(x => `<tr>${emps.length > 1 ? `<td>${esc(x.emp)}</td>` : ""}<td>${esc(x.codigo)}</td><td>${esc(x.descricao)}</td><td>${esc(x.unidade)}</td><td class="v">${num(x.q, x.q % 1 ? 3 : 0)}</td><td class="v esconde-cel">${brl(x.v)}</td></tr>`).join("") || `<tr><td colspan="6" class="vazio">Sem itens.</td></tr>`}
+    <div class="scroll"><table><thead><tr>${emps.length > 1 ? "<th>Empresa</th>" : ""}<th>Código</th><th>Produto</th><th>Un.</th><th class="v">Quantidade</th><th class="v">Peso (kg)</th><th class="v esconde-cel">Valor</th></tr></thead><tbody>
+    ${listaItens.map(x => `<tr${x.sem ? ' class="item-sem-peso"' : ""}>${emps.length > 1 ? `<td>${esc(x.emp)}</td>` : ""}<td>${esc(x.codigo)}</td><td>${esc(x.descricao)}${x.sem ? ` <span class="selo semplaca">sem peso</span>` : ""}</td><td>${esc(x.unidade)}</td><td class="v">${num(x.q, x.q % 1 ? 3 : 0)}</td><td class="v">${x.sem && !x.kg ? "—" : num(x.kg, x.kg % 1 ? 1 : 0)}</td><td class="v esconde-cel">${brl(x.v)}</td></tr>`).join("") || `<tr><td colspan="7" class="vazio">Sem itens.</td></tr>`}
     </tbody></table></div>
     <h2>Paradas na ordem da rota</h2>
     <div class="scroll"><table class="romaneio"><thead><tr><th>#</th><th>Cliente</th><th>Notas</th><th class="v">Vol.</th><th class="v">Peso</th><th class="v">Valor</th><th>Recebido por</th><th class="sem-impr">Ordem</th></tr></thead><tbody>

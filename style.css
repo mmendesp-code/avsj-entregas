@@ -81,3 +81,5 @@ button.bt.mini{padding:4px 10px;min-height:0;font-size:.95em}
 
 .selo.semplaca{background:#fff3e0;color:#8a4b00;border:1px solid #f0c48a}
 .selo.retirado{background:#eef2f7;color:#3b4a5c}
+tr.item-sem-peso td{background:#fff8ee}
+@media print{tr.item-sem-peso td{background:none;font-weight:600}.selo.semplaca{border:1px solid #000;color:#000;background:none}}
