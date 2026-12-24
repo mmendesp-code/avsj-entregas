@@ -628,13 +628,12 @@ function proximoDiaUtil(s) { let d = addDias(s, 1); while ([0, 6].includes(new D
 // ---------- Peso dos itens ----------
 // KG: a quantidade já é o peso. Outros: peso cadastrado à mão ou o tamanho na descrição ("400 G", "1,05 K").
 // Caixa (CX) sem cadastro fica sem peso, para não chutar.
+// Ordem para item que não é KG: 1) peso à mão; 2) peso real do Velis, se a unidade da nota for a mesma do cadastro; 3) descrição.
 function pesoItem(it, manual, empresaId, velis) {
-  const r0 = pesoItemBase(it, manual, empresaId);
-  if (r0.peso_kg != null) return r0;
-  // Peso do cadastro do Velis: só quando nada acima deu peso e a unidade da nota é a mesma do cadastro.
-  const pv = velis && velis[empresaId + "|" + it.codigo], un = (it.unidade || "").toUpperCase().trim();
-  if (pv && un !== "KG" && pv.unidade === un) return { peso_kg: Math.round(Number(it.quantidade || 0) * pv.kg * 1000) / 1000, peso_origem: "velis" };
-  return r0;
+  const un = (it.unidade || "").toUpperCase().trim(), k = empresaId + "|" + it.codigo;
+  const pv = velis && velis[k];
+  if (un !== "KG" && !manual[k] && pv && pv.unidade === un) return { peso_kg: Math.round(Number(it.quantidade || 0) * pv.kg * 1000) / 1000, peso_origem: "velis" };
+  return pesoItemBase(it, manual, empresaId);
 }
 function pesoItemBase(it, manual, empresaId) {
   const q = Number(it.quantidade || 0), un = (it.unidade || "").toUpperCase();
@@ -849,11 +848,11 @@ async function telaPesos() {
   const usoN = {}; for (const u of usoV || []) { const k = u.entregas.empresa_id + "|" + u.codigo; usoN[k] = (usoN[k] || 0) + 1; }
   const manMap = Object.fromEntries((man || []).map(x => [x.empresa_id + "|" + x.codigo, Number(x.peso_kg_unidade)]));
   const velMap = Object.fromEntries((pvel || []).map(x => [x.empresa_id + "|" + x.codigo, x]));
-  // Diferenças: o Velis diz um peso, mas o app usa outro (à mão ou pela descrição). O app mantém o dele; só mostra.
+  // Diferenças entre o peso do Velis e o do cadastro à mão (que vale) ou o da descrição (o Velis vale): só mostra, para pegar erro de digitação.
   const difV = (pvel || []).map(x => { const k = x.empresa_id + "|" + x.codigo, pv = Number(x.peso_kg_unidade);
     const d = pesoItemBase({ quantidade: 1, unidade: x.unidade, descricao: x.descricao }, {}, x.empresa_id).peso_kg;
-    const usado = manMap[k] != null ? { v: manMap[k], o: "à mão" } : d != null ? { v: d, o: "pela descrição" } : null;
-    return usado && Math.abs(usado.v - pv) > 0.0005 ? { ...x, usado } : null; }).filter(Boolean);
+    const outro = manMap[k] != null ? { v: manMap[k], o: "à mão", vale: "à mão" } : d != null ? { v: d, o: "pela descrição", vale: "Velis" } : null;
+    return outro && Math.abs(outro.v - pv) > 0.0005 ? { ...x, outro } : null; }).filter(Boolean);
   const falta = new Map();
   for (const it of sem || []) { const k = it.entregas.empresa_id + "|" + it.codigo; if (!falta.has(k)) falta.set(k, { empresa_id: it.entregas.empresa_id, codigo: it.codigo, descricao: it.descricao, unidade: it.unidade, n: 0 }); falta.get(k).n++; }
   const lf = [...falta.values()].sort((a, b) => b.n - a.n);
@@ -870,9 +869,9 @@ async function telaPesos() {
     ${lf.map((x, i) => `<tr><td>${esc(empS(x.empresa_id))}</td><td>${esc(x.codigo)}</td><td>${esc(x.descricao)}${(() => { const pv = velMap[x.empresa_id + "|" + x.codigo]; return pv ? `<div class="pequeno alerta">No Velis: ${num(Number(pv.peso_kg_unidade), 3)} kg por ${esc(pv.unidade)}, mas a nota está em ${esc(x.unidade || "?")}. Não usei para não multiplicar errado.</div>` : ""; })()}</td><td>${esc(x.unidade)}</td><td class="v">${x.n}</td><td class="v"><input data-pp="${i}" type="number" min="0" step="0.001" style="max-width:8em" aria-label="Kg por unidade de ${esc(x.descricao)}"></td><td><button class="bt sec mini" data-ps="${i}">Salvar</button></td></tr>`).join("") || `<tr><td colspan="7" class="vazio">Todos os itens importados têm peso.</td></tr>`}
     </tbody></table></div>
     ${(man || []).length ? `<h2>Pesos cadastrados à mão</h2><div class="scroll"><table><thead><tr><th>Emp.</th><th>Código</th><th>Produto</th><th class="v">Kg por unidade</th></tr></thead><tbody>${man.map(x => `<tr><td>${esc(empS(x.empresa_id))}</td><td>${esc(x.codigo)}</td><td>${esc(x.descricao || "")}</td><td class="v">${num(Number(x.peso_kg_unidade), 3)}</td></tr>`).join("")}</tbody></table></div><p class="pequeno">Para corrigir um peso, cadastre de novo pelo código quando ele aparecer sem peso, ou me peça.</p>` : ""}
-    <h2>Pesos do cadastro do Velis</h2><p class="sub">Peso por unidade que vem do Velis (que recebe do K2). Só entra quando a nota não tem o peso de outro jeito e está na <b>mesma unidade</b> do cadastro (ex.: CX com CX). Peso 0 ou 1 no Velis é valor padrão e é ignorado. Não muda quantidade nem unidade da nota, e não troca peso à mão nem o tirado da descrição. Atualiza junto com a lista de peso variável.</p>
+    <h2>Pesos do cadastro do Velis</h2><p class="sub">Peso por unidade que vem do Velis (que recebe do K2). Vale quando a nota está na <b>mesma unidade</b> do cadastro (ex.: CX com CX) e passa na frente do peso tirado da descrição; só o peso cadastrado à mão aqui no app vale mais. Peso 0 ou 1 no Velis é valor padrão e é ignorado. Serve só para somar a carga: não muda quantidade nem unidade da nota. Atualiza junto com a lista de peso variável.</p>
     <p class="pequeno">${sincP?.ultima_ok ? `Última atualização: ${new Date(sincP.ultima_ok).toLocaleString("pt-BR")}${sincP.resultado ? " · " + esc(sincP.resultado) : ""}` : "Ainda não atualizado pelo Velis."}</p>
-    ${difV.length ? `<p class="alerta">${difV.length} produto(s) com peso diferente no Velis. O app continua usando o peso dele; corrija onde estiver errado:</p><div class="scroll"><table><thead><tr><th>Emp.</th><th>Código</th><th>Produto</th><th>Un.</th><th class="v">Kg no Velis</th><th class="v">Kg usado no app</th></tr></thead><tbody>${difV.map(x => `<tr><td>${esc(empS(x.empresa_id))}</td><td>${esc(x.codigo)}</td><td>${esc(x.descricao || "")}</td><td>${esc(x.unidade)}</td><td class="v">${num(Number(x.peso_kg_unidade), 3)}</td><td class="v">${num(x.usado.v, 3)} (${x.usado.o})</td></tr>`).join("")}</tbody></table></div>` : ""}
+    ${difV.length ? `<p class="alerta">${difV.length} produto(s) com peso do Velis diferente de outra fonte. Confira se não foi erro de digitação no K2:</p><div class="scroll"><table><thead><tr><th>Emp.</th><th>Código</th><th>Produto</th><th>Un.</th><th class="v">Kg no Velis</th><th class="v">Outra fonte</th><th>Vale</th></tr></thead><tbody>${difV.map(x => `<tr><td>${esc(empS(x.empresa_id))}</td><td>${esc(x.codigo)}</td><td>${esc(x.descricao || "")}</td><td>${esc(x.unidade)}</td><td class="v">${num(Number(x.peso_kg_unidade), 3)}</td><td class="v">${num(x.outro.v, 3)} (${x.outro.o})</td><td>${x.outro.vale}</td></tr>`).join("")}</tbody></table></div>` : ""}
     <div class="scroll"><table><thead><tr><th>Emp.</th><th>Código</th><th>Produto</th><th>Un.</th><th class="v">Kg por unidade</th><th class="v">Itens usando</th><th>Situação</th></tr></thead><tbody>${(pvel || []).map((x, i) => `<tr><td>${esc(empS(x.empresa_id))}</td><td>${esc(x.codigo)}</td><td>${esc(x.descricao || "")}</td><td>${esc(x.unidade)}</td><td class="v">${num(Number(x.peso_kg_unidade), 3)}</td><td class="v">${usoN[x.empresa_id + "|" + x.codigo] || 0}</td><td>${x.a_confirmar ? `<span class="selo semplaca" title="${esc(x.a_confirmar)}">a confirmar</span> <button class="link" data-pvc="${i}">confirmar ${num(Number(x.peso_kg_unidade), 3)} kg por ${esc(x.unidade)}</button>` : x.confirmado_em ? "confirmado" : "ok"}</td></tr>`).join("") || `<tr><td colspan="7" class="vazio">Nenhum produto com peso real no Velis.</td></tr>`}</tbody></table></div>
     <h2>Produtos de peso variável</h2><p class="sub">Pesados na separação (carnes, frios, queijos): no romaneio saem com o selo "peso variável", e o peso que vale é o da nota. A lista vem do cadastro do Velis (produtos marcados como pesáveis) e se atualiza sozinha uma vez por dia; os incluídos à mão nunca são apagados.</p>
     <p class="pequeno">${sinc ? `Última atualização pelo Velis: ${sinc.ultima_ok ? new Date(sinc.ultima_ok).toLocaleString("pt-BR") : "nunca"}${sinc.resultado ? " · " + esc(sinc.resultado) : ""}` : "Ainda não atualizado pelo Velis."} <button class="bt sec mini" id="pv-sinc">Atualizar agora pelo Velis</button></p>
