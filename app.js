@@ -128,6 +128,7 @@ async function iniciar() {
   montarAbas();
   ouvirAvisos();
   enviarFila();
+  setTimeout(talvezSincronizarPesaveis, 4000);
   desenhar();
 }
 
@@ -506,7 +507,7 @@ async function telaRomaneio() {
   }
   const futuras = cargas.filter(c => c.data >= hoje());
   const carga = cargas.find(c => c.id === st.carga) || futuras[futuras.length - 1] || cargas[0]; st.carga = carga.id;
-  const { data: ents } = await sb.from("entregas").select("*, clientes(*), empresas(codigo,nome,sigla), entrega_itens(*)").eq("carga_id", carga.id).order("ordem");
+  const [{ data: ents }, varS] = await Promise.all([sb.from("entregas").select("*, clientes(*), empresas(codigo,nome,sigla), entrega_itens(*)").eq("carga_id", carga.id).order("ordem"), mapaVariavel()]);
   const l = ents || [];
   const paradas = agruparParadas(l);
   const emps = [...new Map(l.map(e => [e.empresa_id, e.empresas])).entries()].sort((a, b) => a[0] - b[0]);
@@ -514,7 +515,7 @@ async function telaRomaneio() {
   const itens = new Map();
   for (const e of l) for (const it of e.entrega_itens || []) {
     const k = e.empresa_id + "|" + it.codigo + "|" + it.unidade;
-    if (!itens.has(k)) itens.set(k, { emp: e.empresas?.nome, codigo: it.codigo, descricao: it.descricao, unidade: it.unidade, q: 0, v: 0, kg: 0, sem: 0 });
+    if (!itens.has(k)) itens.set(k, { emp: e.empresas?.nome, codigo: it.codigo, descricao: it.descricao, unidade: it.unidade, q: 0, v: 0, kg: 0, sem: 0, vari: varS.has(e.empresa_id + "|" + it.codigo) });
     const x = itens.get(k); x.q += Number(it.quantidade || 0); x.v += Number(it.valor || 0); if (it.peso_kg == null) x.sem++; else x.kg += Number(it.peso_kg);
   }
   const listaItens = [...itens.values()].sort((a, b) => (a.emp + a.descricao).localeCompare(b.emp + b.descricao));
@@ -538,7 +539,7 @@ async function telaRomaneio() {
     <h2>Itens para carregar</h2>
     ${semItens ? `<p class="pequeno sem-impr">${semItens} nota(s) sem itens: foram importadas antes desta versão. Importe os XMLs de novo para completar (não duplica).</p>` : ""}
     <div class="scroll"><table><thead><tr>${emps.length > 1 ? "<th>Empresa</th>" : ""}<th>Código</th><th>Produto</th><th>Un.</th><th class="v">Quantidade</th><th class="v">Peso (kg)</th><th class="v esconde-cel">Valor</th></tr></thead><tbody>
-    ${listaItens.map(x => `<tr${x.sem ? ' class="item-sem-peso"' : ""}>${emps.length > 1 ? `<td>${esc(x.emp)}</td>` : ""}<td>${esc(x.codigo)}</td><td>${esc(x.descricao)}${x.sem ? ` <span class="selo semplaca">sem peso</span>` : ""}</td><td>${esc(x.unidade)}</td><td class="v">${num(x.q, x.q % 1 ? 3 : 0)}</td><td class="v">${x.sem && !x.kg ? "—" : num(x.kg, x.kg % 1 ? 1 : 0)}</td><td class="v esconde-cel">${brl(x.v)}</td></tr>`).join("") || `<tr><td colspan="7" class="vazio">Sem itens.</td></tr>`}
+    ${listaItens.map(x => `<tr${x.sem ? ' class="item-sem-peso"' : ""}>${emps.length > 1 ? `<td>${esc(x.emp)}</td>` : ""}<td>${esc(x.codigo)}</td><td>${esc(x.descricao)}${x.vari ? SELO_VAR : ""}${x.sem ? ` <span class="selo semplaca">sem peso</span>` : ""}</td><td>${esc(x.unidade)}</td><td class="v">${num(x.q, x.q % 1 ? 3 : 0)}</td><td class="v">${x.sem && !x.kg ? "—" : num(x.kg, x.kg % 1 ? 1 : 0)}</td><td class="v esconde-cel">${brl(x.v)}</td></tr>`).join("") || `<tr><td colspan="7" class="vazio">Sem itens.</td></tr>`}
     </tbody></table></div>
     <h2>Paradas na ordem da rota</h2>
     <div class="scroll"><table class="romaneio"><thead><tr><th>#</th><th>Cliente</th><th>Notas</th><th class="v">Vol.</th><th class="v">Peso</th><th class="v">Valor</th><th>Recebido por</th><th class="sem-impr">Ordem</th></tr></thead><tbody>
@@ -576,13 +577,14 @@ async function telaSeparacao(data) {
   tela.innerHTML = `<p class="carregando">Carregando…</p>`;
   const [{ data: cargas }, { data: pess }] = await Promise.all([sb.from("cargas").select("id,data,placa,motorista_id,regiao").eq("data", data).order("id"), sb.from("pessoas").select("id,nome")]);
   const cs = cargas || [];
-  const { data: ents } = cs.length ? await sb.from("entregas").select("id,carga_id,empresa_id,empresas(codigo,nome,sigla),entrega_itens(codigo,descricao,unidade,quantidade)").in("carga_id", cs.map(c => c.id)) : { data: [] };
+  const { data: ents } = cs.length ? await sb.from("entregas").select("id,carga_id,empresa_id,empresas(codigo,nome,sigla),entrega_itens(codigo,descricao,unidade,quantidade,peso_kg)").in("carga_id", cs.map(c => c.id)) : { data: [] };
+  const varS = await mapaVariavel();
   const nomeC = c => `${c.placa || "sem veículo"}${c.motorista_id ? " · " + (pess?.find(x => x.id === c.motorista_id)?.nome || "") : ""}`;
   const itens = new Map(); let semItens = 0;
   for (const e of ents || []) { if (!(e.entrega_itens || []).length) semItens++;
     for (const it of e.entrega_itens || []) { const k = e.empresa_id + "|" + it.codigo + "|" + it.unidade;
-      if (!itens.has(k)) itens.set(k, { emp: sigla(e.empresas), codigo: it.codigo, descricao: it.descricao, unidade: it.unidade, total: 0, por: {} });
-      const x = itens.get(k), q = Number(it.quantidade || 0); x.total += q; x.por[e.carga_id] = (x.por[e.carga_id] || 0) + q; } }
+      if (!itens.has(k)) itens.set(k, { emp: sigla(e.empresas), codigo: it.codigo, descricao: it.descricao, unidade: it.unidade, total: 0, por: {}, vari: varS.has(e.empresa_id + "|" + it.codigo), sem: false });
+      const x = itens.get(k), q = Number(it.quantidade || 0); x.total += q; if (it.peso_kg == null) x.sem = true; x.por[e.carga_id] = (x.por[e.carga_id] || 0) + q; } }
   const lista = [...itens.values()].sort((a, b) => (a.emp + a.descricao).localeCompare(b.emp + b.descricao));
   const q = v => v ? num(v, v % 1 ? 3 : 0) : "";
   tela.innerHTML = `<div class="fila sem-impr"><button class="bt sec" id="s-volta">← Voltar ao romaneio</button><input type="date" id="s-data" value="${data}" aria-label="Data das viagens"><button class="bt" id="s-imp">Imprimir</button></div>
@@ -590,7 +592,7 @@ async function telaSeparacao(data) {
     <p class="sub">${cs.length} carga(s) · produtos somados de todas as notas das cargas deste dia.</p>
     ${semItens ? `<p class="pequeno sem-impr">${semItens} nota(s) sem itens: importe os XMLs de novo para completar.</p>` : ""}
     <div class="scroll"><table><thead><tr><th>Emp.</th><th>Código</th><th>Produto</th><th>Un.</th>${cs.map((c, i) => `<th class="v">Carga ${i + 1}<div class="pequeno">${esc(nomeC(c))}</div></th>`).join("")}<th class="v">Total</th></tr></thead><tbody>
-    ${lista.map(x => `<tr><td>${esc(x.emp)}</td><td>${esc(x.codigo)}</td><td>${esc(x.descricao)}</td><td>${esc(x.unidade)}</td>${cs.map(c => `<td class="v">${q(x.por[c.id])}</td>`).join("")}<td class="v"><b>${q(x.total)}</b></td></tr>`).join("") || `<tr><td colspan="${5 + cs.length}" class="vazio">Nenhuma carga com itens nesse dia.</td></tr>`}
+    ${lista.map(x => `<tr${x.sem ? ' class="item-sem-peso"' : ""}><td>${esc(x.emp)}</td><td>${esc(x.codigo)}</td><td>${esc(x.descricao)}${x.vari ? SELO_VAR : ""}${x.sem ? ` <span class="selo semplaca">sem peso</span>` : ""}</td><td>${esc(x.unidade)}</td>${cs.map(c => `<td class="v">${q(x.por[c.id])}</td>`).join("")}<td class="v"><b>${q(x.total)}</b></td></tr>`).join("") || `<tr><td colspan="${5 + cs.length}" class="vazio">Nenhuma carga com itens nesse dia.</td></tr>`}
     </tbody></table></div><p class="pequeno">Gerado em ${new Date().toLocaleString("pt-BR")}.</p>`;
   $("#s-volta").addEventListener("click", () => desenhar());
   $("#s-imp").addEventListener("click", () => window.print());
@@ -642,6 +644,20 @@ function pesoItem(it, manual, empresaId) {
   return v > 0 ? { peso_kg: Math.round(q * v * 1000) / 1000, peso_origem: "descricao" } : { peso_kg: null, peso_origem: null };
 }
 async function mapaPesoManual() { const { data } = await sb.from("produtos_peso").select("empresa_id,codigo,peso_kg_unidade"); return Object.fromEntries((data || []).map(x => [x.empresa_id + "|" + x.codigo, Number(x.peso_kg_unidade)])); }
+// Lista de pesáveis do Velis: a função do servidor faz só um GET no Velis (a chave fica lá, nunca no navegador).
+async function sincronizarPesaveis(avisar) {
+  try { const { data, error } = await sb.functions.invoke("sincronizar-pesaveis", { body: {} });
+    if (error) { let m = error.message; try { m = (await error.context.json()).erro || m; } catch {} return "Não atualizou: " + m + ". A lista anterior continua valendo."; }
+    return "Lista atualizada: " + (data?.resumo || "ok"); } catch (e) { return "Não atualizou (" + e.message + "). A lista anterior continua valendo."; }
+}
+async function talvezSincronizarPesaveis() { // uma vez por dia, quando um gestor usa o app
+  if (!["gestor", "logistica"].includes(eu?.papel) || !navigator.onLine) return;
+  const { data } = await sb.from("sincronizacoes").select("ultima_tentativa").eq("nome", "pesaveis_velis").maybeSingle();
+  if (data?.ultima_tentativa && Date.now() - new Date(data.ultima_tentativa).getTime() < 20 * 3600e3) return;
+  sincronizarPesaveis(false);
+}
+async function mapaVariavel() { const { data } = await sb.from("produtos_variavel").select("empresa_id,codigo"); return new Set((data || []).map(x => x.empresa_id + "|" + x.codigo)); }
+const SELO_VAR = ` <span class="selo variavel" title="Peso variável: pesado na separação; o peso da nota é o real">peso variável</span>`;
 // No pátio os caminhões são chamados pelas 3 letras da placa (ex.: "URL" para um Bongo).
 const inic = pl => (pl || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 3);
 const iniciaisRepetidas = lista => { const c = {}; (lista || []).forEach(pl => { const i = inic(pl); if (i) c[i] = (c[i] || 0) + 1; }); return Object.keys(c).filter(i => c[i] > 1); };
@@ -817,6 +833,7 @@ async function telaPesos() {
     sb.from("veiculos").select("*").order("placa"),
     sb.from("entrega_itens").select("codigo,descricao,unidade,entregas!inner(empresa_id,status)").is("peso_kg", null).limit(5000),
     sb.from("produtos_peso").select("*").order("codigo")]);
+  const [{ data: vari }, { data: sinc }] = await Promise.all([sb.from("produtos_variavel").select("*").order("codigo"), sb.from("sincronizacoes").select("*").eq("nome", "pesaveis_velis").maybeSingle()]);
   const falta = new Map();
   for (const it of sem || []) { const k = it.entregas.empresa_id + "|" + it.codigo; if (!falta.has(k)) falta.set(k, { empresa_id: it.entregas.empresa_id, codigo: it.codigo, descricao: it.descricao, unidade: it.unidade, n: 0 }); falta.get(k).n++; }
   const lf = [...falta.values()].sort((a, b) => b.n - a.n);
@@ -832,7 +849,18 @@ async function telaPesos() {
     <div class="scroll"><table><thead><tr><th>Emp.</th><th>Código</th><th>Produto</th><th>Un.</th><th class="v">Itens</th><th class="v">Kg por unidade</th><th></th></tr></thead><tbody>
     ${lf.map((x, i) => `<tr><td>${esc(empS(x.empresa_id))}</td><td>${esc(x.codigo)}</td><td>${esc(x.descricao)}</td><td>${esc(x.unidade)}</td><td class="v">${x.n}</td><td class="v"><input data-pp="${i}" type="number" min="0" step="0.001" style="max-width:8em" aria-label="Kg por unidade de ${esc(x.descricao)}"></td><td><button class="bt sec mini" data-ps="${i}">Salvar</button></td></tr>`).join("") || `<tr><td colspan="7" class="vazio">Todos os itens importados têm peso.</td></tr>`}
     </tbody></table></div>
-    ${(man || []).length ? `<h2>Pesos cadastrados à mão</h2><div class="scroll"><table><thead><tr><th>Emp.</th><th>Código</th><th>Produto</th><th class="v">Kg por unidade</th></tr></thead><tbody>${man.map(x => `<tr><td>${esc(empS(x.empresa_id))}</td><td>${esc(x.codigo)}</td><td>${esc(x.descricao || "")}</td><td class="v">${num(Number(x.peso_kg_unidade), 3)}</td></tr>`).join("")}</tbody></table></div><p class="pequeno">Para corrigir um peso, cadastre de novo pelo código quando ele aparecer sem peso, ou me peça.</p>` : ""}`;
+    ${(man || []).length ? `<h2>Pesos cadastrados à mão</h2><div class="scroll"><table><thead><tr><th>Emp.</th><th>Código</th><th>Produto</th><th class="v">Kg por unidade</th></tr></thead><tbody>${man.map(x => `<tr><td>${esc(empS(x.empresa_id))}</td><td>${esc(x.codigo)}</td><td>${esc(x.descricao || "")}</td><td class="v">${num(Number(x.peso_kg_unidade), 3)}</td></tr>`).join("")}</tbody></table></div><p class="pequeno">Para corrigir um peso, cadastre de novo pelo código quando ele aparecer sem peso, ou me peça.</p>` : ""}
+    <h2>Produtos de peso variável</h2><p class="sub">Pesados na separação (carnes, frios, queijos): no romaneio saem com o selo "peso variável", e o peso que vale é o da nota. A lista vem do cadastro do Velis (produtos marcados como pesáveis) e se atualiza sozinha uma vez por dia; os incluídos à mão nunca são apagados.</p>
+    <p class="pequeno">${sinc ? `Última atualização pelo Velis: ${sinc.ultima_ok ? new Date(sinc.ultima_ok).toLocaleString("pt-BR") : "nunca"}${sinc.resultado ? " · " + esc(sinc.resultado) : ""}` : "Ainda não atualizado pelo Velis."} <button class="bt sec mini" id="pv-sinc">Atualizar agora pelo Velis</button></p>
+    <div class="fila" style="flex-wrap:wrap"><div style="flex:0 0 7em"><label for="pv-emp">Empresa</label><select id="pv-emp">${empresas.map(e => `<option value="${e.id}">${esc(sigla(e))}</option>`).join("")}</select></div><div style="flex:0 0 9em"><label for="pv-cod">Código</label><input id="pv-cod" placeholder="ex.: 276"></div><div style="flex:1 1 14em"><label for="pv-desc">Produto (opcional)</label><input id="pv-desc"></div><div style="align-self:flex-end"><button class="bt mini" id="pv-ok">Incluir à mão</button></div></div>
+    <details><summary>${(vari || []).length} produtos na lista</summary><div class="scroll"><table><thead><tr><th>Emp.</th><th>Código</th><th>Produto</th><th>Origem</th><th></th></tr></thead><tbody>${(vari || []).map((x, i) => `<tr><td>${esc(empS(x.empresa_id))}</td><td>${esc(x.codigo)}</td><td>${esc(x.descricao || "")}</td><td>${x.origem === "manual" ? "à mão" : "Velis"}</td><td>${x.origem === "manual" ? `<button class="link" data-pvx="${i}">tirar</button>` : ""}</td></tr>`).join("")}</tbody></table></div></details>`;
+  $("#pv-sinc").addEventListener("click", async ev => { ev.target.disabled = true; ev.target.textContent = "Atualizando…"; const r = await sincronizarPesaveis(true); toast(r); desenhar(); });
+  $("#pv-ok").addEventListener("click", async () => { const codigo = $("#pv-cod").value.trim(); if (!codigo) { toast("Digite o código do produto."); return; }
+    const { error } = await sb.from("produtos_variavel").upsert({ empresa_id: Number($("#pv-emp").value), codigo, descricao: $("#pv-desc").value.trim() || null, origem: "manual", atualizado_em: new Date().toISOString() }, { onConflict: "empresa_id,codigo" });
+    toast(error ? "Erro: " + error.message : "Produto incluído como peso variável."); if (!error) desenhar(); });
+  tela.querySelectorAll("[data-pvx]").forEach(b => b.addEventListener("click", async () => { const x = vari[b.dataset.pvx];
+    const { error } = await sb.from("produtos_variavel").delete().eq("empresa_id", x.empresa_id).eq("codigo", x.codigo).eq("origem", "manual");
+    toast(error ? "Erro: " + error.message : "Tirado da lista."); if (!error) desenhar(); }));
   tela.querySelectorAll("[data-vs]").forEach(b => b.addEventListener("click", async () => { const i = b.dataset.vs, v = veics[i];
     const cap = tela.querySelector(`[data-vc="${i}"]`).value;
     const { error } = await sb.from("veiculos").update({ descricao: tela.querySelector(`[data-vd="${i}"]`).value.trim() || null, capacidade_kg: cap === "" ? null : Number(cap), ativo: tela.querySelector(`[data-va="${i}"]`).checked }).eq("placa", v.placa);
