@@ -134,7 +134,7 @@ async function iniciar() {
 function abasDoPapel() {
   if (eu.papel === "motorista") return [["rota", "Minha rota"]];
   if (eu.papel === "vendedor") return [["clientes", "Entregas"], ["avisos", "Avisos"], ["conta", "Minha conta"]];
-  return [["painel", "Painel"], ["importar", "Importar notas"], ["montar", "Montar carga"], ["romaneio", "Romaneio"], ["avisos", "Avisos"], ["pessoas", "Pessoas"], ["conta", "Minha conta"]];
+  return [["painel", "Painel"], ["importar", "Importar notas"], ["montar", "Montar carga"], ["romaneio", "Romaneio"], ["pesos", "Veículos e pesos"], ["avisos", "Avisos"], ["pessoas", "Pessoas"], ["conta", "Minha conta"]];
 }
 async function montarAbas() {
   let pend = 0;
@@ -153,7 +153,7 @@ function ouvirAvisos() {
 }
 
 function desenhar() {
-  const f = { rota: telaRota, avisos: telaAvisos, clientes: telaClientesVendedor, painel: telaPainel, romaneio: telaRomaneio, importar: telaImportar, montar: telaMontar, pessoas: telaPessoas, conta: telaConta }[aba];
+  const f = { rota: telaRota, avisos: telaAvisos, clientes: telaClientesVendedor, painel: telaPainel, romaneio: telaRomaneio, importar: telaImportar, montar: telaMontar, pesos: telaPesos, pessoas: telaPessoas, conta: telaConta }[aba];
   tela.innerHTML = `<p class="carregando">Carregando…</p>`;
   f().catch(e => { console.error(e); tela.innerHTML = `<p class="erro">Não consegui carregar: ${esc(e.message || e)}</p>`; });
 }
@@ -499,7 +499,7 @@ async function telaRomaneio() {
   const [{ data: cargas }, { data: pessoas }] = await Promise.all([
     sb.from("cargas").select("*").gte("data", addDias(hoje(), -30)).order("data", { ascending: false }).order("id", { ascending: false }),
     sb.from("pessoas").select("id,nome,papel,ativo")]);
-  const { data: veiculos } = await sb.from("veiculos").select("placa,descricao").eq("ativo", true).order("placa");
+  const { data: veiculos } = await sb.from("veiculos").select("placa,descricao,capacidade_kg").eq("ativo", true).order("placa");
   const nomeP = id => pessoas?.find(x => x.id === id)?.nome || "sem motorista";
   if (!cargas?.length) {
     tela.innerHTML = `<h1>Romaneio de carga</h1><p class="vazio">Nenhuma carga nos últimos 30 dias. Monte uma em <b>Montar carga</b>.</p>`; return;
@@ -530,9 +530,11 @@ async function telaRomaneio() {
       ${(pessoas || []).some(x => x.papel === "motorista" && x.ativo) ? "" : `<p class="pequeno">Nenhum motorista cadastrado: cadastre em Pessoas.</p>`}</div>
     <h1>Romaneio de carga · ${dataBR(carga.data)}</h1>
     <p class="sub">Veículo ${esc(carga.placa || "—")} · Motorista ${esc(carga.motorista_id ? nomeP(carga.motorista_id) : "—")} · ${esc(carga.regiao || "")}</p>
+    <div class="sem-impr">${barraOcupacao(soma(l, "peso_calc_kg"), Number((veiculos || []).find(v => v.placa === carga.placa)?.capacidade_kg) || null)}</div>
+    ${l.some(e => e.itens_sem_peso) ? `<p class="pequeno alerta sem-impr">${l.reduce((t, e) => t + (e.itens_sem_peso || 0), 0)} item(ns) sem peso nesta carga: o peso real é maior. Cadastre em <b>Veículos e pesos</b>.</p>` : ""}
     <div class="scroll"><table><thead><tr><th>Empresa</th><th class="v">Paradas</th><th class="v">Notas</th><th class="v">Volumes</th><th class="v">Peso (kg)</th><th class="v">Valor</th></tr></thead><tbody>
-    ${emps.map(([id, em]) => { const le = l.filter(e => e.empresa_id === id); return `<tr><td>${esc(em?.nome)}</td><td class="v">${new Set(le.map(e => e.cliente_id)).size}</td><td class="v">${le.length}</td><td class="v">${num(soma(le, "volumes"))}</td><td class="v">${num(soma(le, "peso_kg"), 1)}</td><td class="v">${brl(soma(le, "valor"))}</td></tr>`; }).join("")}
-    <tr><th>Total da carga</th><th class="v">${paradas.length}</th><th class="v">${l.length}</th><th class="v">${num(soma(l, "volumes"))}</th><th class="v">${num(soma(l, "peso_kg"), 1)}</th><th class="v">${brl(soma(l, "valor"))}</th></tr></tbody></table></div>
+    ${emps.map(([id, em]) => { const le = l.filter(e => e.empresa_id === id); return `<tr><td>${esc(em?.nome)}</td><td class="v">${new Set(le.map(e => e.cliente_id)).size}</td><td class="v">${le.length}</td><td class="v">${num(soma(le, "volumes"))}</td><td class="v">${num(soma(le, "peso_calc_kg"), 0)}</td><td class="v">${brl(soma(le, "valor"))}</td></tr>`; }).join("")}
+    <tr><th>Total da carga</th><th class="v">${paradas.length}</th><th class="v">${l.length}</th><th class="v">${num(soma(l, "volumes"))}</th><th class="v">${num(soma(l, "peso_calc_kg"), 0)}</th><th class="v">${brl(soma(l, "valor"))}</th></tr></tbody></table></div>
     <h2>Itens para carregar</h2>
     ${semItens ? `<p class="pequeno sem-impr">${semItens} nota(s) sem itens: foram importadas antes desta versão. Importe os XMLs de novo para completar (não duplica).</p>` : ""}
     <div class="scroll"><table><thead><tr>${emps.length > 1 ? "<th>Empresa</th>" : ""}<th>Código</th><th>Produto</th><th>Un.</th><th class="v">Quantidade</th><th class="v esconde-cel">Valor</th></tr></thead><tbody>
@@ -541,7 +543,7 @@ async function telaRomaneio() {
     <h2>Paradas na ordem da rota</h2>
     <div class="scroll"><table class="romaneio"><thead><tr><th>#</th><th>Cliente</th><th>Notas</th><th class="v">Vol.</th><th class="v">Peso</th><th class="v">Valor</th><th>Recebido por</th><th class="sem-impr">Ordem</th></tr></thead><tbody>
     ${paradas.map((p, i) => { const c = p.cliente; const porEmp = emps.map(([id, em]) => { const ne = p.entregas.filter(e => e.empresa_id === id); return ne.length ? `<div>${emps.length > 1 ? `<b>${esc(sigla(em))}:</b> ` : ""}${ne.map(e => `${esc(e.nota_k2)}${e.status === "pendente" ? ` <button class="link sem-impr" data-tirar="${e.id}" title="Tirar esta nota da carga" aria-label="Tirar a NF ${esc(e.nota_k2)} da carga">tirar</button>` : ""}`).join(", ")}</div>` : ""; }).join("");
-      return `<tr><td>${i + 1}</td><td><b>${esc(c.nome)}</b><div class="pequeno">${esc(enderecoTexto(c))}${c.cnpj ? " · " + esc(c.cnpj) : ""}</div></td><td>${porEmp}</td><td class="v">${num(soma(p.entregas, "volumes"))}</td><td class="v">${num(soma(p.entregas, "peso_kg"), 1)}</td><td class="v">${brl(p.valor)}</td><td class="assina"></td><td class="sem-impr" style="white-space:nowrap"><button class="bt sec mini" data-mover="${i}" data-dir="-1" aria-label="Subir" ${i === 0 ? "disabled" : ""}>↑</button> <button class="bt sec mini" data-mover="${i}" data-dir="1" aria-label="Descer" ${i === paradas.length - 1 ? "disabled" : ""}>↓</button></td></tr>`; }).join("")}
+      return `<tr><td>${i + 1}</td><td><b>${esc(c.nome)}</b><div class="pequeno">${esc(enderecoTexto(c))}${c.cnpj ? " · " + esc(c.cnpj) : ""}</div></td><td>${porEmp}</td><td class="v">${num(soma(p.entregas, "volumes"))}</td><td class="v">${num(soma(p.entregas, "peso_calc_kg"), 0)}</td><td class="v">${brl(p.valor)}</td><td class="assina"></td><td class="sem-impr" style="white-space:nowrap"><button class="bt sec mini" data-mover="${i}" data-dir="-1" aria-label="Subir" ${i === 0 ? "disabled" : ""}>↑</button> <button class="bt sec mini" data-mover="${i}" data-dir="1" aria-label="Descer" ${i === paradas.length - 1 ? "disabled" : ""}>↓</button></td></tr>`; }).join("")}
     </tbody></table></div>
     <p class="pequeno">Gerado em ${new Date().toLocaleString("pt-BR")}. Clientes comuns às duas empresas aparecem numa parada só, com as notas de cada empresa separadas.</p>
     <p class="sem-impr"><button class="link" id="r-desf">Desfazer esta carga (as notas voltam para Montar carga)</button></p>`;
@@ -621,6 +623,28 @@ function lerNFe(texto, nomeArq) {
 const sigla = em => em?.sigla || (em?.codigo === "santa_massa" ? "SM" : em?.codigo === "avicola" ? "AVSJ" : (em?.nome || ""));
 function proximoDiaUtil(s) { let d = addDias(s, 1); while ([0, 6].includes(new Date(d + "T12:00:00").getDay())) d = addDias(d, 1); return d; }
 
+// ---------- Peso dos itens ----------
+// KG: a quantidade já é o peso. Outros: peso cadastrado à mão ou o tamanho na descrição ("400 G", "1,05 K").
+// Caixa (CX) sem cadastro fica sem peso, para não chutar.
+function pesoItem(it, manual, empresaId) {
+  const q = Number(it.quantidade || 0), un = (it.unidade || "").toUpperCase();
+  const m = manual[empresaId + "|" + it.codigo];
+  if (un === "KG") return { peso_kg: q, peso_origem: "kg" };
+  if (m) return { peso_kg: Math.round(q * m * 1000) / 1000, peso_origem: "manual" };
+  if (un === "CX") return { peso_kg: null, peso_origem: null };
+  const r = (it.descricao || "").toUpperCase().match(/(\d+(?:[.,]\d+)?)\s*(KG|K|GR|G)\b/);
+  if (!r) return { peso_kg: null, peso_origem: null };
+  const v = Number(r[1].replace(",", ".")) * (r[2].startsWith("K") ? 1 : 0.001);
+  return v > 0 ? { peso_kg: Math.round(q * v * 1000) / 1000, peso_origem: "descricao" } : { peso_kg: null, peso_origem: null };
+}
+async function mapaPesoManual() { const { data } = await sb.from("produtos_peso").select("empresa_id,codigo,peso_kg_unidade"); return Object.fromEntries((data || []).map(x => [x.empresa_id + "|" + x.codigo, Number(x.peso_kg_unidade)])); }
+const kg = v => v == null ? "—" : num(v, 0) + " kg";
+function barraOcupacao(peso, cap) {
+  if (!cap) return `<span class="pequeno">${kg(peso)} · capacidade do veículo não cadastrada</span>`;
+  const pc = peso / cap * 100;
+  return `<div class="ocup ${pc > 100 ? "passou" : pc > 90 ? "quase" : ""}"><div class="barra"><i style="width:${Math.min(pc, 100)}%"></i></div><span>${kg(peso)} de ${kg(cap)} · ${num(pc, 0)}%${pc > 100 ? " · PASSOU DO LIMITE" : ""}</span></div>`;
+}
+
 // ---------- Importar notas (gestores) ----------
 async function telaImportar() {
   tela.innerHTML = `<h1>Importar notas</h1>
@@ -676,7 +700,8 @@ async function importarNotas(notas, ja) {
   for (let j = 0; j < novasL.length; j += 200) { const { data: ins, error } = await sb.from("entregas").upsert(novasL.slice(j, j + 200), { onConflict: "chave_nfe", ignoreDuplicates: true }).select("id"); if (error) throw error; novas += ins?.length || 0; }
   const porChave = {};
   for (let j = 0; j < notas.length; j += 200) { const { data } = await sb.from("entregas").select("id,chave_nfe,volumes,emissao").in("chave_nfe", notas.slice(j, j + 200).map(n => n.chave)); (data || []).forEach(x => porChave[x.chave_nfe] = x); }
-  const itens = notas.flatMap(n => porChave[n.chave] ? n.itens.map(it => ({ ...it, entrega_id: porChave[n.chave].id })) : []);
+  const manual = await mapaPesoManual();
+  const itens = notas.flatMap(n => porChave[n.chave] ? n.itens.map(it => ({ ...it, ...pesoItem(it, manual, n.empresa.id), entrega_id: porChave[n.chave].id })) : []);
   for (let j = 0; j < itens.length; j += 500) { const r = await sb.from("entrega_itens").upsert(itens.slice(j, j + 500), { onConflict: "entrega_id,n_item", ignoreDuplicates: true }); if (r.error) throw r.error; }
   for (const n of notas) { const x = porChave[n.chave]; if (!x || !ja[n.chave]) continue;
     const upd = {}; if (x.volumes == null && (n.volumes || n.peso)) { upd.volumes = n.volumes; upd.peso_kg = n.peso; } if (!x.emissao) upd.emissao = n.emissao;
@@ -690,10 +715,13 @@ async function importarNotas(notas, ja) {
 async function telaMontar() {
   const st = telaMontar.f || (telaMontar.f = { de: "", ate: "", cidade: "", empresa: "", marcadas: new Set(), viagem: proximoDiaUtil(hoje()) });
   const [{ data }, { data: abertas }, { data: pess }] = await Promise.all([
-    sb.from("entregas").select("id,empresa_id,nota_k2,valor,volumes,peso_kg,emissao,cliente_id,clientes(nome,cidade,uf,bairro),empresas(codigo,nome,sigla)").is("carga_id", null).eq("status", "pendente").order("emissao").limit(2000),
-    sb.from("cargas").select("id,data,placa,motorista_id,regiao").gte("data", addDias(hoje(), -3)).order("data").order("id"),
+    sb.from("entregas").select("id,empresa_id,nota_k2,valor,volumes,peso_calc_kg,itens_sem_peso,emissao,cliente_id,clientes(nome,cidade,uf,bairro),empresas(codigo,nome,sigla)").is("carga_id", null).eq("status", "pendente").order("emissao").limit(2000),
+    sb.from("cargas").select("id,data,placa,motorista_id,regiao,entregas(peso_calc_kg)").gte("data", addDias(hoje(), -3)).order("data").order("id"),
     sb.from("pessoas").select("id,nome")]);
   const nomeP = id => pess?.find(x => x.id === id)?.nome || "";
+  const { data: veics } = await sb.from("veiculos").select("placa,capacidade_kg");
+  const capDe = placa => Number(veics?.find(v => v.placa === placa)?.capacidade_kg) || null;
+  const pesoCarga = c => (c.entregas || []).reduce((t, e) => t + Number(e.peso_calc_kg || 0), 0);
   const todas = data || [];
   const cidades = [...new Set(todas.map(e => e.clientes?.cidade).filter(Boolean))].sort();
   const vis = todas.filter(e => (!st.de || (e.emissao || "") >= st.de) && (!st.ate || (e.emissao || "") <= st.ate) && (!st.cidade || e.clientes?.cidade === st.cidade) && (!st.empresa || String(e.empresa_id) === st.empresa))
@@ -701,7 +729,7 @@ async function telaMontar() {
   for (const id of [...st.marcadas]) if (!todas.some(e => e.id === id)) st.marcadas.delete(id);
   const marc = todas.filter(e => st.marcadas.has(e.id));
   const soma = (arr, k) => arr.reduce((t, e) => t + Number(e[k] || 0), 0);
-  const resumo = `${marc.length} notas · ${new Set(marc.map(e => e.cliente_id)).size} clientes · ${num(soma(marc, "volumes"))} vol. · ${num(soma(marc, "peso_kg"), 1)} kg · ${brl(soma(marc, "valor"))}${marc.length ? " · " + [...new Set(marc.map(e => sigla(e.empresas)))].join(" + ") : ""}`;
+  const resumo = `${marc.length} notas · ${new Set(marc.map(e => e.cliente_id)).size} clientes · ${kg(soma(marc, "peso_calc_kg"))}${marc.some(e => e.itens_sem_peso) ? ` (${marc.filter(e => e.itens_sem_peso).length} nota(s) com item sem peso)` : ""} · ${brl(soma(marc, "valor"))}${marc.length ? " · " + [...new Set(marc.map(e => sigla(e.empresas)))].join(" + ") : ""}`;
   tela.innerHTML = `<h1>Montar carga</h1><p class="sub">${todas.length} notas aguardando carga. Filtre, marque as que vão no caminhão e crie a carga. Veículo e motorista você escolhe depois, no Romaneio.</p>
     <div class="cartao"><div class="fila" style="flex-wrap:wrap">
       <div><label for="m-de">Emissão de</label><input type="date" id="m-de" value="${st.de}"></div>
@@ -710,19 +738,24 @@ async function telaMontar() {
       <div><label for="m-emp">Empresa</label><select id="m-emp"><option value="">Todas</option>${empresas.filter(x => minhasEmpresas.includes(x.id)).map(x => `<option value="${x.id}" ${String(x.id) === st.empresa ? "selected" : ""}>${esc(sigla(x))}</option>`).join("")}</select></div>
     </div></div>
     <p class="pequeno"><button class="link" id="m-todas">marcar as ${vis.length} da lista</button> · <button class="link" id="m-nenhuma">desmarcar tudo</button></p>
-    <div class="scroll"><table><thead><tr><th><input type="checkbox" id="m-tudo" title="Marcar ou desmarcar todas da lista" aria-label="Marcar ou desmarcar todas da lista" ${vis.length && vis.every(e => st.marcadas.has(e.id)) ? "checked" : ""} ${vis.length ? "" : "disabled"}></th><th>Emp.</th><th>Emissão</th><th>NF</th><th>Cliente</th><th>Cidade</th><th class="v">Valor</th></tr></thead><tbody>
-    ${vis.map(e => `<tr><td><input type="checkbox" data-id="${e.id}" ${st.marcadas.has(e.id) ? "checked" : ""} aria-label="Incluir NF ${esc(e.nota_k2)}"></td><td><b>${esc(sigla(e.empresas))}</b></td><td>${dataBR(e.emissao)}</td><td>${esc(e.nota_k2)}</td><td>${esc(e.clientes?.nome)}<div class="pequeno">${esc(e.clientes?.bairro || "")}</div></td><td>${esc(e.clientes?.cidade || "")}/${esc(e.clientes?.uf || "")}</td><td class="v">${brl(e.valor)}</td></tr>`).join("") || `<tr><td colspan="7" class="vazio">Nenhuma nota aguardando carga${todas.length ? " com esses filtros" : ". Importe os XMLs em Importar notas"}.</td></tr>`}
+    <div class="scroll"><table><thead><tr><th><input type="checkbox" id="m-tudo" title="Marcar ou desmarcar todas da lista" aria-label="Marcar ou desmarcar todas da lista" ${vis.length && vis.every(e => st.marcadas.has(e.id)) ? "checked" : ""} ${vis.length ? "" : "disabled"}></th><th>Emp.</th><th>Emissão</th><th>NF</th><th>Cliente</th><th>Cidade</th><th class="v">Peso</th><th class="v">Valor</th></tr></thead><tbody>
+    ${vis.map(e => `<tr><td><input type="checkbox" data-id="${e.id}" ${st.marcadas.has(e.id) ? "checked" : ""} aria-label="Incluir NF ${esc(e.nota_k2)}"></td><td><b>${esc(sigla(e.empresas))}</b></td><td>${dataBR(e.emissao)}</td><td>${esc(e.nota_k2)}</td><td>${esc(e.clientes?.nome)}<div class="pequeno">${esc(e.clientes?.bairro || "")}</div></td><td>${esc(e.clientes?.cidade || "")}/${esc(e.clientes?.uf || "")}</td><td class="v">${kg(e.peso_calc_kg)}${e.itens_sem_peso ? `<div class="pequeno alerta">${e.itens_sem_peso} item(ns) sem peso</div>` : ""}</td><td class="v">${brl(e.valor)}</td></tr>`).join("") || `<tr><td colspan="8" class="vazio">Nenhuma nota aguardando carga${todas.length ? " com esses filtros" : ". Importe os XMLs em Importar notas"}.</td></tr>`}
     </tbody></table></div>
     <div class="cartao"><b>Marcadas:</b> <span id="m-res">${resumo}</span>
-      <div class="fila" style="flex-wrap:wrap"><div style="flex:2 1 16em"><label for="m-destino">Colocar em</label><select id="m-destino"><option value="">Nova carga</option>${(abertas || []).map(c => `<option value="${c.id}" ${String(c.id) === String(st.destino || "") ? "selected" : ""}>Carga existente: ${dataBR(c.data)} · ${esc(c.regiao || "")} · ${esc(c.placa || "sem veículo")}${c.motorista_id ? " · " + esc(nomeP(c.motorista_id)) : ""}</option>`).join("")}</select></div>
+      <div class="fila" style="flex-wrap:wrap"><div style="flex:2 1 16em"><label for="m-destino">Colocar em</label><select id="m-destino"><option value="">Nova carga</option>${(abertas || []).map(c => `<option value="${c.id}" ${String(c.id) === String(st.destino || "") ? "selected" : ""}>Carga existente: ${dataBR(c.data)} · ${esc(c.regiao || "")} · ${esc(c.placa || "sem veículo")}${c.motorista_id ? " · " + esc(nomeP(c.motorista_id)) : ""} · ${kg(pesoCarga(c))}${capDe(c.placa) ? " de " + kg(capDe(c.placa)) : ""}</option>`).join("")}</select></div>
       <div id="m-viagem-box" ${st.destino ? "hidden" : ""}><label for="m-viagem">Data da viagem</label><input type="date" id="m-viagem" value="${st.viagem}"></div></div>
+      <div id="m-ocup"></div>
       <p class="erro" id="m-msg"></p><button class="bt" id="m-ok">${st.destino ? "Adicionar à carga" : "Criar carga"}</button></div>`;
   const f = (id, k) => $(id).addEventListener("change", e => { st[k] = e.target.value; desenhar(); });
   f("#m-de", "de"); f("#m-ate", "ate"); f("#m-cid", "cidade"); f("#m-emp", "empresa");
   $("#m-viagem").addEventListener("change", e => st.viagem = e.target.value);
-  $("#m-destino").addEventListener("change", e => { st.destino = e.target.value; $("#m-viagem-box").hidden = !!st.destino; $("#m-ok").textContent = st.destino ? "Adicionar à carga" : "Criar carga"; });
+  const ocup = () => { const m = todas.filter(e => st.marcadas.has(e.id)), pm = soma(m, "peso_calc_kg"); const c = (abertas || []).find(x => String(x.id) === String(st.destino || ""));
+    $("#m-ocup").innerHTML = c ? `<p class="pequeno">Carga com as marcadas:</p>${barraOcupacao(pesoCarga(c) + pm, capDe(c.placa))}` : m.length ? `<p class="pequeno">Peso marcado: ${kg(pm)}. A capacidade aparece quando a carga tiver veículo.</p>` : ""; };
+  ocup();
+  tela.querySelectorAll("[data-id]").forEach(c => c.addEventListener("change", ocup));
+  $("#m-destino").addEventListener("change", e => { st.destino = e.target.value; $("#m-viagem-box").hidden = !!st.destino; $("#m-ok").textContent = st.destino ? "Adicionar à carga" : "Criar carga"; ocup(); });
   tela.querySelectorAll("[data-id]").forEach(c => c.addEventListener("change", () => { const id = Number(c.dataset.id); c.checked ? st.marcadas.add(id) : st.marcadas.delete(id); const t = $("#m-tudo"); t.checked = vis.every(e => st.marcadas.has(e.id)); t.indeterminate = !t.checked && vis.some(e => st.marcadas.has(e.id));
-    const m = todas.filter(e => st.marcadas.has(e.id)); $("#m-res").textContent = `${m.length} notas · ${new Set(m.map(e => e.cliente_id)).size} clientes · ${num(soma(m, "volumes"))} vol. · ${num(soma(m, "peso_kg"), 1)} kg · ${brl(soma(m, "valor"))}`; }));
+    const m = todas.filter(e => st.marcadas.has(e.id)); $("#m-res").textContent = `${m.length} notas · ${new Set(m.map(e => e.cliente_id)).size} clientes · ${kg(soma(m, "peso_calc_kg"))}${m.some(e => e.itens_sem_peso) ? ` (${m.filter(e => e.itens_sem_peso).length} nota(s) com item sem peso)` : ""} · ${brl(soma(m, "valor"))}`; }));
   const tudo = $("#m-tudo"); tudo.indeterminate = vis.some(e => st.marcadas.has(e.id)) && !tudo.checked;
   tudo.addEventListener("change", () => { vis.forEach(e => tudo.checked ? st.marcadas.add(e.id) : st.marcadas.delete(e.id)); desenhar(); });
   $("#m-todas").addEventListener("click", () => { vis.forEach(e => st.marcadas.add(e.id)); desenhar(); });
@@ -750,6 +783,41 @@ async function telaMontar() {
       st.destino = ""; telaRomaneio.f = { carga: r.data.id }; aba = "romaneio"; montarAbas(); desenhar(); toast(nova ? "Carga criada. Escolha o veículo e o motorista." : "Notas adicionadas à carga.");
     } catch (er) { console.error(er); btn.disabled = false; btn.textContent = "Tentar de novo"; $("#m-msg").textContent = "Erro: " + er.message; }
   });
+}
+
+// ---------- Veículos e pesos (gestores) ----------
+async function telaPesos() {
+  const [{ data: veics }, { data: sem }, { data: man }] = await Promise.all([
+    sb.from("veiculos").select("*").order("placa"),
+    sb.from("entrega_itens").select("codigo,descricao,unidade,entregas!inner(empresa_id,status)").is("peso_kg", null).limit(5000),
+    sb.from("produtos_peso").select("*").order("codigo")]);
+  const falta = new Map();
+  for (const it of sem || []) { const k = it.entregas.empresa_id + "|" + it.codigo; if (!falta.has(k)) falta.set(k, { empresa_id: it.entregas.empresa_id, codigo: it.codigo, descricao: it.descricao, unidade: it.unidade, n: 0 }); falta.get(k).n++; }
+  const lf = [...falta.values()].sort((a, b) => b.n - a.n);
+  const empS = id => sigla(empresas.find(e => e.id === id));
+  tela.innerHTML = `<h1>Veículos e pesos</h1>
+    <h2>Veículos</h2><p class="sub">A capacidade em kg serve para a barra de ocupação na montagem e no romaneio.</p>
+    <div class="scroll"><table><thead><tr><th>Placa</th><th>Descrição (modelo, baú, refrigerado…)</th><th class="v">Capacidade (kg)</th><th>Ativo</th><th></th></tr></thead><tbody>
+    ${(veics || []).map((v, i) => `<tr><td><b>${esc(v.placa)}</b></td><td><input data-vd="${i}" value="${esc(v.descricao || "")}"></td><td class="v"><input data-vc="${i}" type="number" min="0" step="10" value="${v.capacidade_kg ?? ""}" style="max-width:9em" aria-label="Capacidade em kg de ${esc(v.placa)}"></td><td><input type="checkbox" data-va="${i}" ${v.ativo ? "checked" : ""} aria-label="Ativo"></td><td><button class="bt sec mini" data-vs="${i}">Salvar</button></td></tr>`).join("")}
+    <tr><td><input id="nv-placa" placeholder="placa nova" autocapitalize="characters" style="max-width:9em"></td><td><input id="nv-desc" placeholder="descrição"></td><td class="v"><input id="nv-cap" type="number" min="0" step="10" style="max-width:9em" aria-label="Capacidade em kg"></td><td></td><td><button class="bt mini" id="nv-ok">Incluir</button></td></tr>
+    </tbody></table></div>
+    <h2>Produtos sem peso</h2><p class="sub">Itens de notas importadas que o app não conseguiu pesar (vendidos por caixa ou sem tamanho na descrição). Informe o peso de <b>uma unidade</b> como ela aparece na nota; o app recalcula as notas na hora.</p>
+    <div class="scroll"><table><thead><tr><th>Emp.</th><th>Código</th><th>Produto</th><th>Un.</th><th class="v">Itens</th><th class="v">Kg por unidade</th><th></th></tr></thead><tbody>
+    ${lf.map((x, i) => `<tr><td>${esc(empS(x.empresa_id))}</td><td>${esc(x.codigo)}</td><td>${esc(x.descricao)}</td><td>${esc(x.unidade)}</td><td class="v">${x.n}</td><td class="v"><input data-pp="${i}" type="number" min="0" step="0.001" style="max-width:8em" aria-label="Kg por unidade de ${esc(x.descricao)}"></td><td><button class="bt sec mini" data-ps="${i}">Salvar</button></td></tr>`).join("") || `<tr><td colspan="7" class="vazio">Todos os itens importados têm peso.</td></tr>`}
+    </tbody></table></div>
+    ${(man || []).length ? `<h2>Pesos cadastrados à mão</h2><div class="scroll"><table><thead><tr><th>Emp.</th><th>Código</th><th>Produto</th><th class="v">Kg por unidade</th></tr></thead><tbody>${man.map(x => `<tr><td>${esc(empS(x.empresa_id))}</td><td>${esc(x.codigo)}</td><td>${esc(x.descricao || "")}</td><td class="v">${num(Number(x.peso_kg_unidade), 3)}</td></tr>`).join("")}</tbody></table></div><p class="pequeno">Para corrigir um peso, cadastre de novo pelo código quando ele aparecer sem peso, ou me peça.</p>` : ""}`;
+  tela.querySelectorAll("[data-vs]").forEach(b => b.addEventListener("click", async () => { const i = b.dataset.vs, v = veics[i];
+    const cap = tela.querySelector(`[data-vc="${i}"]`).value;
+    const { error } = await sb.from("veiculos").update({ descricao: tela.querySelector(`[data-vd="${i}"]`).value.trim() || null, capacidade_kg: cap === "" ? null : Number(cap), ativo: tela.querySelector(`[data-va="${i}"]`).checked }).eq("placa", v.placa);
+    toast(error ? "Erro: " + error.message : "Veículo " + v.placa + " salvo."); if (!error) desenhar(); }));
+  $("#nv-ok").addEventListener("click", async () => { const placa = $("#nv-placa").value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (!/^[A-Z0-9]{5,8}$/.test(placa)) { toast("Placa inválida."); return; }
+    const cap = $("#nv-cap").value; const { error } = await sb.from("veiculos").insert({ placa, descricao: $("#nv-desc").value.trim() || null, capacidade_kg: cap === "" ? null : Number(cap) });
+    toast(error ? "Erro: " + error.message : "Veículo incluído."); if (!error) desenhar(); });
+  tela.querySelectorAll("[data-ps]").forEach(b => b.addEventListener("click", async () => { const x = lf[b.dataset.ps]; const v = Number(tela.querySelector(`[data-pp="${b.dataset.ps}"]`).value);
+    if (!(v > 0)) { toast("Informe o peso em kg de uma unidade, por exemplo 0,4 para 400 g."); return; }
+    const { error } = await sb.from("produtos_peso").upsert({ empresa_id: x.empresa_id, codigo: x.codigo, peso_kg_unidade: v, descricao: x.descricao, atualizado_em: new Date().toISOString() });
+    toast(error ? "Erro: " + error.message : "Peso salvo e notas recalculadas."); if (!error) desenhar(); }));
 }
 
 // ---------- Pessoas (gestores) ----------

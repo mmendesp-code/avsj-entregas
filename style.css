@@ -76,3 +76,5 @@ button.cartao.ent{font:inherit;color:var(--ink);width:100%;cursor:pointer;margin
 .selo.aguardando{background:var(--linha);color:var(--mut)}
 .selo{white-space:nowrap}
 button.bt.mini{padding:4px 10px;min-height:0;font-size:.95em}
+.ocup{margin:6px 0 10px}.ocup .barra i{background:var(--ok)}.ocup.quase .barra i{background:var(--par)}.ocup.passou .barra i{background:var(--nao)}.ocup.passou span{color:var(--nao);font-weight:700}
+.alerta{color:var(--par)}
