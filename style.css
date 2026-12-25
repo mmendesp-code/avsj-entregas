@@ -88,3 +88,8 @@ tr.item-sem-peso td{background:#fff8ee}
 .origem-peso{color:#777;font-size:.78em;white-space:nowrap}
 .so-impr{display:none}
 @media print{.so-impr{display:block}.cartao{break-inside:avoid;page-break-inside:avoid}h2{break-after:avoid}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}details:not([open])>*:not(summary){display:none}details>summary{list-style:none}}
+fieldset.devol{border:1px solid var(--linha);border-radius:12px;padding:8px 10px;margin:10px 0}
+fieldset.devol legend{font-weight:600;padding:0 4px}
+.dv-linha{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--linha)}
+.dv-linha label{flex:1 1 auto;margin:0;font-weight:400}.dv-linha label .pequeno{display:block}
+.dv-ent{display:flex;gap:4px;align-items:center;flex:0 0 auto}.dv-ent input{width:5.5em;margin:0}.dv-ent span{font-size:.8em;color:var(--mut);min-width:2em}
