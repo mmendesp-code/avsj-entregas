@@ -218,7 +218,7 @@ async function telaRota() {
   tela.innerHTML = `
     <div class="fila"><h1 style="flex:3">Rota de ${dataBR(sel.data)}</h1>
       ${cargas.length > 1 ? `<select id="sel-carga" aria-label="Escolher carga" style="flex:1">${cargas.map(c => `<option value="${c.id}" ${c.id === sel.id ? "selected" : ""}>${dataBR(c.data)} ${esc(c.placa || "")}</option>`).join("")}</select>` : ""}</div>
-    <p class="sub">${feitas} de ${paradas.length} paradas resolvidas${voltar ? ` · <b>${voltar} para retornar</b>` : ""}${pendFila ? ` · <b>${pendFila} marcação(ões) aguardando sinal</b>` : ""}</p>
+    ${sel.ajudante ? `<p class="pequeno">Ajudante: <b>${esc(sel.ajudante)}</b></p>` : ""}<p class="sub">${feitas} de ${paradas.length} paradas resolvidas${voltar ? ` · <b>${voltar} para retornar</b>` : ""}${pendFila ? ` · <b>${pendFila} marcação(ões) aguardando sinal</b>` : ""}</p>
     <p class="pequeno">${offline ? "Sem internet: usando a lista guardada no celular" : "Lista atualizada"} (baixada em ${horaBR(pacote.em)}). As marcações são enviadas sozinhas quando o celular pega sinal ou Wi-Fi.</p>
     <div class="barra"><i style="width:${paradas.length ? feitas / paradas.length * 100 : 0}%;background:var(--ok)"></i></div>
     <div id="paradas">${paradas.map((p, i) => cartaoParada(p, i, paradas.length)).join("")}</div>`;
@@ -575,11 +575,12 @@ async function telaRomaneio() {
       <div style="flex:1 1 9em"><label for="r-vei">Veículo</label><select id="r-vei"><option value="">Escolher…</option>${[...new Set([...(veiculos || []).map(v => v.placa), carga.placa].filter(Boolean))].sort().map(pl => `<option value="${esc(pl)}" ${pl === carga.placa ? "selected" : ""}>${esc(inic(pl))} — ${esc(pl)}${(veiculos || []).find(v => v.placa === pl)?.descricao ? " · " + esc(veiculos.find(v => v.placa === pl).descricao) : ""}</option>`).join("")}<option value="+">+ cadastrar placa</option></select>
         <input id="r-vei-nova" placeholder="placa nova, ex.: ABC1D23" autocapitalize="characters" hidden></div>
       <div style="flex:1 1 10em"><label for="r-mot">Motorista</label><select id="r-mot"><option value="">Escolher…</option>${(pessoas || []).filter(x => x.papel === "motorista" && (x.ativo || x.id === carga.motorista_id)).map(x => `<option value="${x.id}" ${x.id === carga.motorista_id ? "selected" : ""}>${esc(x.nome)}</option>`).join("")}</select></div>
+      <div style="flex:1 1 10em"><label for="r-ajud">Ajudante <span class="pequeno">(opcional)</span></label><input id="r-ajud" list="r-ajud-l" value="${esc(carga.ajudante || "")}" placeholder="nome"><datalist id="r-ajud-l">${(pessoas || []).filter(x => x.ativo && x.papel === "motorista").map(x => `<option value="${esc(x.nome)}">`).join("")}</datalist></div>
       <div style="flex:0 0 auto"><button class="bt" id="r-imp">Imprimir</button></div>
       <div style="flex:0 0 auto"><button class="bt sec" id="r-sep">Separação do dia</button></div></div>
       ${(pessoas || []).some(x => x.papel === "motorista" && x.ativo) ? "" : `<p class="pequeno">Nenhum motorista cadastrado: cadastre em Pessoas.</p>`}</div>
     <h1>Romaneio de carga · ${dataBR(carga.data)}</h1>
-    <p class="sub">Veículo ${carga.placa ? `<b>${esc(inic(carga.placa))}</b> (${esc(carga.placa)})` : "—"} · Motorista ${esc(carga.motorista_id ? nomeP(carga.motorista_id) : "—")} · ${esc(carga.regiao || "")}</p>
+    <p class="sub">Veículo ${carga.placa ? `<b>${esc(inic(carga.placa))}</b> (${esc(carga.placa)})` : "—"} · Motorista ${esc(carga.motorista_id ? nomeP(carga.motorista_id) : "—")}${carga.ajudante ? ` · Ajudante ${esc(carga.ajudante)}` : ""} · ${esc(carga.regiao || "")}</p>
     <div class="sem-impr">${barraOcupacao(soma(l, "peso_calc_kg"), Number((veiculos || []).find(v => v.placa === carga.placa)?.capacidade_kg) || null)}</div>
     ${l.some(e => e.itens_sem_peso) ? `<p class="pequeno alerta sem-impr">${l.reduce((t, e) => t + (e.itens_sem_peso || 0), 0)} item(ns) sem peso nesta carga: o peso real é maior. Cadastre em <b>Veículos e pesos</b>.</p>` : ""}
     <div class="scroll"><table><thead><tr><th>Empresa</th><th class="v">Paradas</th><th class="v">Notas</th><th class="v">Volumes</th><th class="v">Peso (kg)</th><th class="v">Valor</th></tr></thead><tbody>
@@ -620,15 +621,17 @@ async function telaRomaneio() {
     st.carga = null; toast("Carga desfeita. As notas voltaram para Montar carga."); desenhar(); });
   $("#r-mot").addEventListener("change", async e => { const { error } = await sb.from("cargas").update({ motorista_id: e.target.value || null }).eq("id", carga.id);
     if (error) { toast("Não consegui trocar o motorista: " + error.message); return; } toast("Motorista da viagem trocado."); desenhar(); });
+  $("#r-ajud").addEventListener("change", async e => { const v = e.target.value.trim() || null; const { error } = await sb.from("cargas").update({ ajudante: v }).eq("id", carga.id);
+    if (error) { toast("Não consegui gravar o ajudante: " + error.message); return; } toast(v ? "Ajudante gravado." : "Ajudante tirado."); desenhar(); });
 }
 
 async function telaSeparacao(data) {
   tela.innerHTML = `<p class="carregando">Carregando…</p>`;
-  const [{ data: cargas }, { data: pess }] = await Promise.all([sb.from("cargas").select("id,data,placa,motorista_id,regiao").eq("data", data).order("id"), sb.from("pessoas").select("id,nome")]);
+  const [{ data: cargas }, { data: pess }] = await Promise.all([sb.from("cargas").select("id,data,placa,motorista_id,ajudante,regiao").eq("data", data).order("id"), sb.from("pessoas").select("id,nome")]);
   const cs = cargas || [];
   const { data: ents } = cs.length ? await sb.from("entregas").select("id,carga_id,empresa_id,empresas(codigo,nome,sigla),entrega_itens(codigo,descricao,unidade,quantidade,peso_kg)").in("carga_id", cs.map(c => c.id)) : { data: [] };
   const varS = await mapaVariavel();
-  const nomeC = c => `${c.placa || "sem veículo"}${c.motorista_id ? " · " + (pess?.find(x => x.id === c.motorista_id)?.nome || "") : ""}`;
+  const nomeC = c => `${c.placa || "sem veículo"}${c.motorista_id ? " · " + (pess?.find(x => x.id === c.motorista_id)?.nome || "") : ""}${c.ajudante ? " + " + c.ajudante : ""}`;
   const itens = new Map(); let semItens = 0;
   for (const e of ents || []) { if (!(e.entrega_itens || []).length) semItens++;
     for (const it of e.entrega_itens || []) { const k = e.empresa_id + "|" + it.codigo + "|" + it.unidade;
