@@ -549,7 +549,7 @@ async function telaRomaneio() {
   const [{ data: cargas }, { data: pessoas }] = await Promise.all([
     sb.from("cargas").select("*").gte("data", addDias(hoje(), -30)).order("data", { ascending: false }).order("id", { ascending: false }),
     sb.from("pessoas").select("id,nome,papel,ativo")]);
-  const { data: veiculos } = await sb.from("veiculos").select("placa,descricao,capacidade_kg").eq("ativo", true).order("placa");
+  const { data: veiculos } = await sb.from("veiculos").select("placa,descricao,capacidade_kg,em_manutencao").eq("ativo", true).order("placa");
   const nomeP = id => pessoas?.find(x => x.id === id)?.nome || "sem motorista";
   if (!cargas?.length) {
     tela.innerHTML = `<h1>Romaneio de carga</h1><p class="vazio">Nenhuma carga nos últimos 30 dias. Monte uma em <b>Montar carga</b>.</p>`; return;
@@ -572,7 +572,7 @@ async function telaRomaneio() {
   tela.innerHTML = `
     <div class="cartao sem-impr"><div class="fila" style="flex-wrap:wrap;align-items:flex-end">
       <div style="flex:2 1 16em"><label for="r-carga">Carga</label><select id="r-carga">${cargas.map(c => `<option value="${c.id}" ${c.id === carga.id ? "selected" : ""}>${dataBR(c.data)} · ${esc(c.regiao || "carga " + c.id)} · ${esc(c.placa || "sem veículo")} · ${esc(c.motorista_id ? nomeP(c.motorista_id) : "sem motorista")}</option>`).join("")}</select></div>
-      <div style="flex:1 1 9em"><label for="r-vei">Veículo</label><select id="r-vei"><option value="">Escolher…</option>${[...new Set([...(veiculos || []).map(v => v.placa), carga.placa].filter(Boolean))].sort().map(pl => `<option value="${esc(pl)}" ${pl === carga.placa ? "selected" : ""}>${esc(inic(pl))} — ${esc(pl)}${(veiculos || []).find(v => v.placa === pl)?.descricao ? " · " + esc(veiculos.find(v => v.placa === pl).descricao) : ""}</option>`).join("")}<option value="+">+ cadastrar placa</option></select>
+      <div style="flex:1 1 9em"><label for="r-vei">Veículo</label><select id="r-vei"><option value="">Escolher…</option>${[...new Set([...(veiculos || []).map(v => v.placa), carga.placa].filter(Boolean))].sort().map(pl => `<option value="${esc(pl)}" ${pl === carga.placa ? "selected" : ""}>${esc(inic(pl))} — ${esc(pl)}${(veiculos || []).find(v => v.placa === pl)?.descricao ? " · " + esc(veiculos.find(v => v.placa === pl).descricao) : ""}${(veiculos || []).find(v => v.placa === pl)?.em_manutencao ? " · EM MANUTENÇÃO" : ""}</option>`).join("")}<option value="+">+ cadastrar placa</option></select>
         <input id="r-vei-nova" placeholder="placa nova, ex.: ABC1D23" autocapitalize="characters" hidden></div>
       <div style="flex:1 1 10em"><label for="r-mot">Motorista</label><select id="r-mot"><option value="">Escolher…</option>${(pessoas || []).filter(x => x.papel === "motorista" && (x.ativo || x.id === carga.motorista_id)).map(x => `<option value="${x.id}" ${x.id === carga.motorista_id ? "selected" : ""}>${esc(x.nome)}</option>`).join("")}</select></div>
       <div style="flex:1 1 10em"><label for="r-ajud">Ajudante <span class="pequeno">(opcional)</span></label><input id="r-ajud" list="r-ajud-l" value="${esc(carga.ajudante || "")}" placeholder="nome"><datalist id="r-ajud-l">${(pessoas || []).filter(x => x.ativo && x.papel === "motorista").map(x => `<option value="${esc(x.nome)}">`).join("")}</datalist></div>
@@ -613,7 +613,7 @@ async function telaRomaneio() {
     if (placa && !/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(placa)) { toast("Digite a placa completa (ex.: ABC1D23), não só as iniciais."); return; }
     if (placa && !(veiculos || []).some(v => v.placa === placa)) { const r = await sb.from("veiculos").insert({ placa }); if (r.error) { toast("Não consegui cadastrar o veículo: " + r.error.message); return; } }
     const { error } = await sb.from("cargas").update({ placa }).eq("id", carga.id); if (error) { toast("Erro: " + error.message); return; } toast("Veículo da carga salvo."); desenhar(); };
-  $("#r-vei").addEventListener("change", e => { if (e.target.value === "+") { const n = $("#r-vei-nova"); n.hidden = false; n.focus(); return; } salvarVeiculo(e.target.value); });
+  $("#r-vei").addEventListener("change", e => { if (e.target.value === "+") { const n = $("#r-vei-nova"); n.hidden = false; n.focus(); return; } if ((veiculos || []).find(v => v.placa === e.target.value)?.em_manutencao) toast("Atenção: " + e.target.value + " está marcado como em manutenção."); salvarVeiculo(e.target.value); });
   $("#r-vei-nova").addEventListener("change", e => salvarVeiculo(e.target.value));
   $("#r-desf").addEventListener("click", async () => {
     if (l.some(e => e.status !== "pendente")) { toast("O motorista já marcou entregas nesta carga; não dá para desfazer."); return; }
@@ -927,9 +927,9 @@ async function telaPesos() {
   tela.innerHTML = `<h1>Veículos e pesos</h1>
     <h2>Veículos</h2><p class="sub">A capacidade em kg serve para a barra de ocupação na montagem e no romaneio. No pátio o caminhão é chamado pelas 3 primeiras letras da placa.</p>
     ${iniciaisRepetidas((veics || []).map(v => v.placa)).map(i => `<p class="alerta">Atenção: mais de um veículo começa com <b>${esc(i)}</b> (${(veics || []).filter(v => inic(v.placa) === i).map(v => esc(v.placa)).join(", ")}). No pátio, confirme a placa inteira.</p>`).join("")}
-    <div class="scroll"><table><thead><tr><th>Iniciais</th><th>Placa</th><th>Descrição (modelo, baú, refrigerado…)</th><th class="v">Capacidade (kg)</th><th>Ativo</th><th></th></tr></thead><tbody>
-    ${(veics || []).map((v, i) => `<tr><td><b style="font-size:1.15em">${esc(inic(v.placa))}</b></td><td>${esc(v.placa)}</td><td><input data-vd="${i}" value="${esc(v.descricao || "")}"></td><td class="v"><input data-vc="${i}" type="number" min="0" step="10" value="${v.capacidade_kg ?? ""}" style="max-width:9em" aria-label="Capacidade em kg de ${esc(v.placa)}"></td><td><input type="checkbox" data-va="${i}" ${v.ativo ? "checked" : ""} aria-label="Ativo"></td><td><button class="bt sec mini" data-vs="${i}">Salvar</button></td></tr>`).join("")}
-    <tr><td></td><td><input id="nv-placa" placeholder="placa completa" autocapitalize="characters" style="max-width:9em"></td><td><input id="nv-desc" placeholder="descrição"></td><td class="v"><input id="nv-cap" type="number" min="0" step="10" style="max-width:9em" aria-label="Capacidade em kg"></td><td></td><td><button class="bt mini" id="nv-ok">Incluir</button></td></tr>
+    <div class="scroll"><table><thead><tr><th>Iniciais</th><th>Placa</th><th>Descrição (modelo, baú, refrigerado…)</th><th class="v">Capacidade (kg)</th><th>Ativo</th><th>Em manutenção</th><th></th></tr></thead><tbody>
+    ${(veics || []).map((v, i) => `<tr><td><b style="font-size:1.15em">${esc(inic(v.placa))}</b></td><td>${esc(v.placa)}</td><td><input data-vd="${i}" value="${esc(v.descricao || "")}"></td><td class="v"><input data-vc="${i}" type="number" min="0" step="10" value="${v.capacidade_kg ?? ""}" style="max-width:9em" aria-label="Capacidade em kg de ${esc(v.placa)}"></td><td><input type="checkbox" data-va="${i}" ${v.ativo ? "checked" : ""} aria-label="Ativo"></td><td style="white-space:nowrap"><label class="pequeno"><input type="checkbox" style="width:auto;display:inline" data-vm="${i}" ${v.em_manutencao ? "checked" : ""} aria-label="${esc(v.placa)} em manutenção"> na oficina</label>${v.em_manutencao && v.manutencao_desde ? `<div class="pequeno">desde ${esc(new Date(v.manutencao_desde + "T12:00").toLocaleDateString("pt-BR"))}</div>` : ""}<input data-vmo="${i}" class="pequeno" placeholder="motivo (opcional)" value="${esc(v.manutencao_obs || "")}" style="max-width:12em;${v.em_manutencao ? "" : "display:none"}"></td><td><button class="bt sec mini" data-vs="${i}">Salvar</button></td></tr>`).join("")}
+    <tr><td></td><td><input id="nv-placa" placeholder="placa completa" autocapitalize="characters" style="max-width:9em"></td><td><input id="nv-desc" placeholder="descrição"></td><td class="v"><input id="nv-cap" type="number" min="0" step="10" style="max-width:9em" aria-label="Capacidade em kg"></td><td></td><td></td><td><button class="bt mini" id="nv-ok">Incluir</button></td></tr>
     </tbody></table></div>
     <h2>Produtos sem peso</h2><p class="sub">Itens de notas importadas que o app não conseguiu pesar (vendidos por caixa ou sem tamanho na descrição). Informe o peso de <b>uma unidade</b> como ela aparece na nota; o app recalcula as notas na hora.</p>
     <div class="scroll"><table><thead><tr><th>Emp.</th><th>Código</th><th>Produto</th><th>Un.</th><th class="v">Itens</th><th class="v">Kg por unidade</th><th></th></tr></thead><tbody>
@@ -954,9 +954,12 @@ async function telaPesos() {
   tela.querySelectorAll("[data-pvx]").forEach(b => b.addEventListener("click", async () => { const x = vari[b.dataset.pvx];
     const { error } = await sb.from("produtos_variavel").delete().eq("empresa_id", x.empresa_id).eq("codigo", x.codigo).eq("origem", "manual");
     toast(error ? "Erro: " + error.message : "Tirado da lista."); if (!error) desenhar(); }));
+  tela.querySelectorAll("[data-vm]").forEach(c => c.addEventListener("change", () => { tela.querySelector(`[data-vmo="${c.dataset.vm}"]`).style.display = c.checked ? "" : "none"; }));
   tela.querySelectorAll("[data-vs]").forEach(b => b.addEventListener("click", async () => { const i = b.dataset.vs, v = veics[i];
     const cap = tela.querySelector(`[data-vc="${i}"]`).value;
-    const { error } = await sb.from("veiculos").update({ descricao: tela.querySelector(`[data-vd="${i}"]`).value.trim() || null, capacidade_kg: cap === "" ? null : Number(cap), ativo: tela.querySelector(`[data-va="${i}"]`).checked }).eq("placa", v.placa);
+    const man = tela.querySelector(`[data-vm="${i}"]`).checked;
+    const { error } = await sb.from("veiculos").update({ descricao: tela.querySelector(`[data-vd="${i}"]`).value.trim() || null, capacidade_kg: cap === "" ? null : Number(cap), ativo: tela.querySelector(`[data-va="${i}"]`).checked,
+      em_manutencao: man, manutencao_obs: man ? (tela.querySelector(`[data-vmo="${i}"]`).value.trim() || null) : null, manutencao_desde: man ? (v.em_manutencao ? v.manutencao_desde : hoje()) : null }).eq("placa", v.placa);
     toast(error ? "Erro: " + error.message : "Veículo " + v.placa + " salvo."); if (!error) desenhar(); }));
   $("#nv-ok").addEventListener("click", async () => { const placa = $("#nv-placa").value.toUpperCase().replace(/[^A-Z0-9]/g, "");
     if (!/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(placa)) { toast("Digite a placa completa (ex.: ABC1D23), não só as iniciais."); return; }
@@ -1039,6 +1042,8 @@ const cxTxt = (desc, un, q) => { const d = (desc || "").toUpperCase();
 const qtdN = q => num(q, 2).replace(/,?0+$/, "");
 async function dadosPrevisoes() {
   const hoje = new Date(); hoje.setDate(hoje.getDate() - 1);
+  const { data: oficina } = await sb.from("veiculos").select("placa,manutencao_obs").eq("em_manutencao", true);
+  const ofM = new Map((oficina || []).map(v => [v.placa, v]));
   const { data: prevs } = await sb.from("previsoes_carga").select("*").gte("data_viagem", hoje.toISOString().slice(0, 10)).order("data_viagem").order("id");
   const ids = [...new Set((prevs || []).flatMap(p => (p.paradas || []).flatMap(s => s.pedidos || [])))];
   const nfs = [...new Set((prevs || []).flatMap(p => (p.paradas || []).flatMap(s => s.notas || [])))];
@@ -1060,7 +1065,7 @@ async function dadosPrevisoes() {
     const kg = itens.reduce((t, i) => t + (i.kg || 0), 0), kgVar = itens.filter(i => i.pes).reduce((t, i) => t + (i.kg || 0), 0);
     return { ...s, itens, falta, valor, kg, kgVar, semPeso: itens.filter(i => i.kg == null).length, soNota: !(s.pedidos || []).length && (s.notas || []).length > 0 };
   });
-  return (prevs || []).map(p => { const par = montar(p); return { ...p, par, kg: par.reduce((t, s) => t + s.kg, 0), kgVar: par.reduce((t, s) => t + s.kgVar, 0), valor: par.reduce((t, s) => t + s.valor, 0) }; });
+  return (prevs || []).map(p => { const par = montar(p); return { ...p, par, oficina: ofM.get(p.veiculo) || null, kg: par.reduce((t, s) => t + s.kg, 0), kgVar: par.reduce((t, s) => t + s.kgVar, 0), valor: par.reduce((t, s) => t + s.valor, 0) }; });
 }
 const nomePrev = p => `${esc(p.regiao)} · ${new Date(p.data_viagem + "T12:00").toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "2-digit" })}${p.veiculo ? " · " + esc(p.veiculo) : ""}`;
 const kgEst = i => i.kg == null ? `<span class="selo semplaca">sem peso</span>` : (i.pes || i.est ? "~" : "") + num(i.kg, 1);
@@ -1069,6 +1074,7 @@ function htmlPrevisoes(prevs) {
   return `<h2>Previsão de carga com ordem de entrega</h2>` + prevs.map(p => `<div class="cartao prev-carga">
     <h2 style="margin-top:0">${nomePrev(p)} <span class="selo semplaca">previsão</span></h2>
     <p><b>${p.par.length} paradas · ${num(p.kg, 0)} kg</b>${p.kgVar ? ` (peso variável ~${num(p.kgVar, 0)} kg)` : ""} · R$ ${num(p.valor, 2)}</p>
+    ${p.oficina ? `<p class="alerta">O ${esc(inic(p.veiculo))} (${esc(p.veiculo)}) está marcado como em manutenção${p.oficina.manutencao_obs ? ": " + esc(p.oficina.manutencao_obs) : ""}. Escolha outro caminhão para esta carga.</p>` : ""}
     ${p.rota_obs ? `<p class="pequeno">${esc(p.rota_obs)}</p>` : ""}
     <p class="pequeno">Feita pelos pedidos do Velis antes do faturamento: não é carga real e não mexe na fila. Quantidade e peso podem mudar na nota.</p>
     <div class="fila sem-impr" style="flex-wrap:wrap;gap:.4em"><button class="bt sec mini" data-pv-rom="${p.id}">Romaneio prévio (PDF)</button><button class="bt sec mini" data-pv-sep="${p.id}">Separação por produto (PDF)</button></div>
@@ -1137,7 +1143,8 @@ async function telaCargasTeste() {
     sb.from("pedidos_velis").select("*").gte("enviado_em", desde).lte("enviado_em", ate).order("enviado_em").limit(2000),
     sb.from("regioes_cidades").select("*").order("regiao"), sb.from("sincronizacoes").select("*").eq("nome", "pedidos_velis").maybeSingle(),
     mapaPesoManual(), mapaPesoVelis(), mapaVariavel()]);
-  const { data: frota } = await sb.from("veiculos").select("placa,descricao,capacidade_kg,ativo").eq("ativo", true).not("capacidade_kg", "is", null).order("capacidade_kg");
+  const { data: frota } = await sb.from("veiculos").select("placa,descricao,capacidade_kg,ativo,em_manutencao").eq("ativo", true).eq("em_manutencao", false).not("capacidade_kg", "is", null).order("capacidade_kg");
+  const { data: naOficina } = await sb.from("veiculos").select("placa,manutencao_obs").eq("ativo", true).eq("em_manutencao", true);
   const cabeEm = k => { const f = (frota || []).filter(v => Number(v.capacidade_kg) >= k); return f.length ? f.filter(v => Number(v.capacidade_kg) === Number(f[0].capacidade_kg)) : []; };
   const regioes = Object.fromEntries((regs || []).map(r => [r.cidade, r]));
   const lp = (peds || []).filter(p => p.cliente_velis_id); // linha só com a foto, ainda sem a primeira leitura completa, fica de fora
@@ -1205,6 +1212,7 @@ async function telaCargasTeste() {
       <label class="pequeno" style="display:block;margin-top:.4em"><input type="checkbox" style="width:auto;display:inline;margin-right:.4em" id="ct-ag" ${st.aguard ? "checked" : ""}> incluir pedidos aguardando aprovação no Velis</label> &nbsp;
       <label class="pequeno" style="display:block;margin-top:.4em"><input type="checkbox" style="width:auto;display:inline;margin-right:.4em" id="ct-fat" ${st.fat ? "checked" : ""}> incluir os já faturados (para comparar)</label></div>
     <p><b>${lp.length} pedidos</b> no período: ${cont.sem_nota} aprovados sem nota no app, ${cont.aguardando} aguardando aprovação, ${cont.faturado} já faturados${st.fat ? "" : " (fora da sugestão)"}. Na sugestão: <b>${clientes.length} clientes, ${num(tot, 0)} kg</b>${totVar ? `, dos quais ${num(totVar, 0)} kg de peso variável (±${num(totVar * MARGEM_VAR, 0)} kg)` : ""}.</p>
+    ${(naOficina || []).length ? `<p class="alerta pequeno">Fora da sugestão por estar na oficina: ${naOficina.map(v => `<b>${esc(inic(v.placa))}</b> (${esc(v.placa)}${v.manutencao_obs ? " · " + esc(v.manutencao_obs) : ""})`).join(", ")}.</p>` : ""}
     ${cargas.map(c => { const kv = c.cl.reduce((t, x) => t + x.kgVar, 0), sem = c.cl.reduce((t, x) => t + x.sem, 0);
       return `<div class="cartao"><h2 style="margin-top:0">${nomeCarga(c)}${c.semRegiao ? ' <span class="selo semplaca">cidade sem região</span>' : ""}</h2>
       <p><b>${num(c.kg, 0)} kg</b>${kv ? ` · peso variável ${num(kv, 0)} kg (±${num(kv * MARGEM_VAR, 0)} kg)` : ""} · ${c.cl.length} cliente(s), ${c.cl.reduce((t, x) => t + x.peds.length, 0)} pedido(s)${sem ? ` · <span class="selo semplaca">${sem} item(ns) sem peso</span>` : ""}</p>
