@@ -1027,10 +1027,111 @@ async function inicioPelasNotas() { // pedidos depois das 17h do dia anterior à
   const ult = data?.[0]?.emissao; if (!ult) return inicioPadraoPedidos();
   return addDias(ult, -1) + "T17:00";
 }
+// ---------- Previsão de carga com ordem de entrega (antes do faturamento) ----------
+// Lista de paradas guardada em previsoes_carga; itens e pesos vêm na hora dos pedidos do Velis (pedidos_velis) e das notas já na fila.
+// Não é carga real: não cria carga, não mexe na fila, não grava no Velis.
+const cxTxt = (desc, un, q) => { const d = (desc || "").toUpperCase();
+  let m = d.match(/(?:CX|CAIXAS?)\s*(?:C\/|COM)\s*(\d+(?:,\d+)?)\s*K/);
+  if (un === "KG" && m) return num(q / Number(m[1].replace(",", ".")), 1).replace(/,0$/, "") + " cx";
+  m = d.match(/(?:CX|CAIXA)\s*(?:C\/|COM)\s*(\d+)\s*(?:UN|PACOTES|PCT)/);
+  if ((un === "UN" || un === "PT") && m) return num(q / Number(m[1]), 1).replace(/,0$/, "") + " cx";
+  return ""; };
+const qtdN = q => num(q, 2).replace(/,?0+$/, "");
+async function dadosPrevisoes() {
+  const hoje = new Date(); hoje.setDate(hoje.getDate() - 1);
+  const { data: prevs } = await sb.from("previsoes_carga").select("*").gte("data_viagem", hoje.toISOString().slice(0, 10)).order("data_viagem").order("id");
+  const ids = [...new Set((prevs || []).flatMap(p => (p.paradas || []).flatMap(s => s.pedidos || [])))];
+  const nfs = [...new Set((prevs || []).flatMap(p => (p.paradas || []).flatMap(s => s.notas || [])))];
+  const [{ data: peds }, { data: nts }, manual, velis, varS] = await Promise.all([
+    ids.length ? sb.from("pedidos_velis").select("id,enviado_em,valor,itens,cliente_nome").in("id", ids) : { data: [] },
+    nfs.length ? sb.from("entregas").select("id,nota_k2,valor,emissao,carga_id,status,entrega_itens(n_item,codigo,descricao,unidade,quantidade,peso_kg)").eq("empresa_id", 1).in("nota_k2", nfs) : { data: [] },
+    mapaPesoManual(), mapaPesoVelis(), mapaVariavel()]);
+  const pedM = new Map((peds || []).map(p => [Number(p.id), p])), ntM = new Map((nts || []).map(n => [String(n.nota_k2), n]));
+  const montar = prev => (prev.paradas || []).slice().sort((a, b) => a.ordem - b.ordem).map(s => {
+    const itens = [], falta = []; let valor = 0;
+    for (const id of s.pedidos || []) { const p = pedM.get(Number(id)); if (!p) { falta.push("pedido " + id); continue; } valor += Number(p.valor || 0);
+      for (const it of p.itens || []) { const q = Number(it.qtd || 0), un = (it.unidade || "").toUpperCase(), pes = !!it.pesavel || varS.has("1|" + it.codigo);
+        let kg = null, est = false;
+        if (pes || un === "KG") kg = q; else { const r = pesoItem({ codigo: it.codigo, quantidade: q, unidade: un, descricao: it.descricao }, manual, 1, velis); kg = r.peso_kg; est = true; }
+        itens.push({ codigo: it.codigo, descricao: it.descricao, unidade: un, qtd: q, pes, kg, est, origem: "pedido " + id }); } }
+    for (const nf of s.notas || []) { const n = ntM.get(String(nf)); if (!n) { falta.push("NF " + nf); continue; } valor += Number(n.valor || 0);
+      for (const it of (n.entrega_itens || []).sort((a, b) => a.n_item - b.n_item)) { const un = (it.unidade || "").toUpperCase();
+        itens.push({ codigo: it.codigo, descricao: it.descricao, unidade: un, qtd: Number(it.quantidade || 0), pes: varS.has("1|" + it.codigo), kg: it.peso_kg == null ? null : Number(it.peso_kg), est: false, origem: "NF " + nf, nota: true }); } }
+    const kg = itens.reduce((t, i) => t + (i.kg || 0), 0), kgVar = itens.filter(i => i.pes).reduce((t, i) => t + (i.kg || 0), 0);
+    return { ...s, itens, falta, valor, kg, kgVar, semPeso: itens.filter(i => i.kg == null).length, soNota: !(s.pedidos || []).length && (s.notas || []).length > 0 };
+  });
+  return (prevs || []).map(p => { const par = montar(p); return { ...p, par, kg: par.reduce((t, s) => t + s.kg, 0), kgVar: par.reduce((t, s) => t + s.kgVar, 0), valor: par.reduce((t, s) => t + s.valor, 0) }; });
+}
+const nomePrev = p => `${esc(p.regiao)} · ${new Date(p.data_viagem + "T12:00").toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "2-digit" })}${p.veiculo ? " · " + esc(p.veiculo) : ""}`;
+const kgEst = i => i.kg == null ? `<span class="selo semplaca">sem peso</span>` : (i.pes || i.est ? "~" : "") + num(i.kg, 1);
+function htmlPrevisoes(prevs) {
+  if (!prevs.length) return "";
+  return `<h2>Previsão de carga com ordem de entrega</h2>` + prevs.map(p => `<div class="cartao prev-carga">
+    <h2 style="margin-top:0">${nomePrev(p)} <span class="selo semplaca">previsão</span></h2>
+    <p><b>${p.par.length} paradas · ${num(p.kg, 0)} kg</b>${p.kgVar ? ` (peso variável ~${num(p.kgVar, 0)} kg)` : ""} · R$ ${num(p.valor, 2)}</p>
+    ${p.rota_obs ? `<p class="pequeno">${esc(p.rota_obs)}</p>` : ""}
+    <p class="pequeno">Feita pelos pedidos do Velis antes do faturamento: não é carga real e não mexe na fila. Quantidade e peso podem mudar na nota.</p>
+    <div class="fila sem-impr" style="flex-wrap:wrap;gap:.4em"><button class="bt sec mini" data-pv-rom="${p.id}">Romaneio prévio (PDF)</button><button class="bt sec mini" data-pv-sep="${p.id}">Separação por produto (PDF)</button></div>
+    <div class="scroll"><table><thead><tr><th class="v">Nº</th><th>Cliente</th><th>Bairro</th><th>Endereço</th><th>Pedidos / notas</th><th class="v">Kg</th><th class="v">Valor</th><th class="sem-impr">Ordem</th></tr></thead><tbody>
+    ${p.par.map((s, i) => `<tr><td class="v"><b>${i + 1}</b></td><td>${esc(s.nome)}${s.obs ? `<div class="pequeno">${esc(s.obs)}</div>` : ""}${s.falta.length ? `<div class="pequeno alerta">não achado: ${esc(s.falta.join(", "))}</div>` : ""}</td><td>${esc(s.bairro || "")}</td><td>${esc(s.endereco || "")}</td>
+      <td>${[...(s.pedidos || []).map(String), ...(s.notas || []).map(n => "NF " + n)].map(esc).join(", ")}${s.soNota ? ` <span class="selo">já faturado</span>` : ""}</td><td class="v">${num(s.kg, 0)}${s.kgVar ? `<div class="pequeno origem-peso">~${num(s.kgVar, 0)} variável</div>` : ""}</td><td class="v">${num(s.valor, 2)}</td>
+      <td class="sem-impr" style="white-space:nowrap"><button class="link" data-pv-sobe="${p.id}|${i}" ${i ? "" : "disabled"} aria-label="Subir ${esc(s.nome)}">↑</button> <button class="link" data-pv-desce="${p.id}|${i}" ${i < p.par.length - 1 ? "" : "disabled"} aria-label="Descer ${esc(s.nome)}">↓</button></td></tr>`).join("")}
+    </tbody></table></div></div>`).join("");
+}
+function ligarPrevisoes(prevs, st) {
+  const mover = async (pid, i, d) => { const p = prevs.find(x => String(x.id) === pid); const par = p.par.map(({ ordem, nome, bairro, endereco, pedidos, notas, obs }) => ({ ordem, nome, bairro, endereco, pedidos, notas, obs }));
+    const j = i + d; if (j < 0 || j >= par.length) return; [par[i], par[j]] = [par[j], par[i]]; par.forEach((s, k) => s.ordem = k + 1);
+    const { error } = await sb.from("previsoes_carga").update({ paradas: par, atualizado_em: new Date().toISOString() }).eq("id", p.id);
+    if (error) toast("Erro: " + error.message); desenhar(); };
+  tela.querySelectorAll("[data-pv-sobe]").forEach(b => b.addEventListener("click", () => { const [p, i] = b.dataset.pvSobe.split("|"); mover(p, Number(i), -1); }));
+  tela.querySelectorAll("[data-pv-desce]").forEach(b => b.addEventListener("click", () => { const [p, i] = b.dataset.pvDesce.split("|"); mover(p, Number(i), 1); }));
+  tela.querySelectorAll("[data-pv-rom]").forEach(b => b.addEventListener("click", () => { st.vista = { id: b.dataset.pvRom, tipo: "rom" }; desenhar(); }));
+  tela.querySelectorAll("[data-pv-sep]").forEach(b => b.addEventListener("click", () => { st.vista = { id: b.dataset.pvSep, tipo: "sep" }; desenhar(); }));
+}
+async function telaPrevisaoVista(st) {
+  tela.innerHTML = `<p class="vazio">Carregando…</p>`;
+  const p = (await dadosPrevisoes()).find(x => String(x.id) === String(st.vista.id));
+  const voltar = `<div class="fila sem-impr" style="justify-content:space-between"><button class="bt sec" id="pv-volta">← Voltar</button><button class="bt" id="pv-imp">Gerar PDF</button></div>`;
+  if (!p) { tela.innerHTML = voltar + `<p class="vazio">Previsão não encontrada.</p>`; }
+  else if (st.vista.tipo === "rom") {
+    tela.innerHTML = voltar + `<h1>Romaneio PRÉVIO · ${nomePrev(p)}</h1>
+      <p class="alerta"><b>Estimativa, não é o romaneio definitivo.</b> Itens dos pedidos do Velis (e das notas já na fila). Quantidade e peso podem mudar no faturamento; o romaneio que vale sai pela aba Romaneio quando as notas forem importadas. Peso variável com o peso pedido (~). Só Avícola. Impresso em ${esc(new Date().toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }))}.</p>
+      ${p.rota_obs ? `<p class="pequeno">${esc(p.rota_obs)}</p>` : ""}
+      <p><b>${p.par.length} paradas · ${num(p.kg, 0)} kg</b>${p.kgVar ? ` (peso variável ~${num(p.kgVar, 0)} kg)` : ""} · R$ ${num(p.valor, 2)}</p>
+      ${p.par.map((s, i) => `<div class="prev-par"><div class="fila" style="justify-content:space-between"><b>${i + 1}. ${esc(s.nome)}</b><b>${num(s.kg, 1)} kg · R$ ${num(s.valor, 2)}</b></div>
+        <div class="pequeno">${esc([s.bairro, s.endereco, [...(s.pedidos || []).map(x => "pedido " + x), ...(s.notas || []).map(n => "NF " + n)].join(", ") + (s.soNota ? " (já faturado)" : ""), s.obs].filter(Boolean).join(" · "))}</div>
+        <table><thead><tr><th>✓</th><th>Cód.</th><th>Produto</th><th class="v">Qtd</th><th>Un.</th><th class="v">Caixas</th><th class="v">Kg</th></tr></thead><tbody>
+        ${s.itens.map(it => `<tr><td>☐</td><td>${esc(it.codigo)}</td><td>${esc(it.descricao || "")}${it.pes ? ` <span class="selo">pesável</span>` : ""}</td><td class="v">${qtdN(it.qtd)}</td><td>${esc(it.unidade)}</td><td class="v">${cxTxt(it.descricao, it.unidade, it.qtd)}</td><td class="v">${kgEst(it)}</td></tr>`).join("")}</tbody></table></div>`).join("")}
+      <div class="fila" style="margin-top:2em;gap:2em"><div style="flex:1;border-top:1px solid #333">Conferente</div><div style="flex:1;border-top:1px solid #333">Motorista</div><div style="flex:1;border-top:1px solid #333">Data / hora de saída</div></div>`;
+  } else {
+    const prod = new Map(), jaNota = [];
+    p.par.forEach((s, i) => s.itens.forEach(it => { if (it.nota) { jaNota.push({ ...it, parada: i + 1 }); return; }
+      if (!prod.has(it.codigo)) prod.set(it.codigo, { ...it, qtd: 0, kg: 0, semKg: false, por: [] });
+      const x = prod.get(it.codigo); x.qtd += it.qtd; if (it.kg == null) x.semKg = true; else x.kg += it.kg; x.por.push(`${i + 1}: ${qtdN(it.qtd)}`); }));
+    const bloco = (tit, sub, l) => { l.sort((a, b) => (a.descricao || "").localeCompare(b.descricao || ""));
+      return `<h2>${tit}</h2><p class="sub">${sub}</p><div class="scroll"><table><thead><tr><th>✓</th><th>Cód.</th><th>Produto</th><th class="v">Qtd total</th><th>Un.</th><th class="v">Caixas</th><th class="v">Kg</th><th>Por parada (nº: qtd)</th></tr></thead><tbody>
+      ${l.map(x => `<tr><td>☐</td><td>${esc(x.codigo)}</td><td>${esc(x.descricao || "")}</td><td class="v"><b>${qtdN(x.qtd)}</b></td><td>${esc(x.unidade)}</td><td class="v">${cxTxt(x.descricao, x.unidade, x.qtd)}</td><td class="v">${(x.pes || x.est ? "~" : "") + num(x.kg, 1)}${x.semKg ? " + sem peso" : ""}</td><td class="pequeno">${esc(x.por.join(" · "))}</td></tr>`).join("")}
+      <tr><td></td><td></td><td><b>Total (${l.length} produtos)</b></td><td></td><td></td><td></td><td class="v"><b>${num(l.reduce((t, x) => t + x.kg, 0), 0)} kg</b></td><td></td></tr></tbody></table></div>`; };
+    const pes = [...prod.values()].filter(x => x.pes), np = [...prod.values()].filter(x => !x.pes);
+    tela.innerHTML = voltar + `<h1>Separação por produto (estimativa) · ${nomePrev(p)}</h1>
+      <p class="alerta"><b>Para adiantar a separação enquanto o faturamento acontece.</b> Soma dos pedidos do Velis; a nota pode mudar quantidade e peso. "Por parada" usa a ordem de entrega. Pesáveis = marcados como pesáveis no Velis: peso pedido, o real sai na pesagem. Peso de item vendido por unidade estimado pela descrição (~). Só Avícola. Impresso em ${esc(new Date().toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }))}.</p>
+      <p><b>Pesáveis ~${num(pes.reduce((t, x) => t + x.kg, 0), 0)} kg</b> (${pes.length} produtos) · <b>Não pesáveis ~${num(np.reduce((t, x) => t + x.kg, 0), 0)} kg</b> (${np.length} produtos)</p>
+      ${bloco("1. Pesáveis (pesar na separação)", "Separar e pesar; anotar o peso real de cada parada para o faturamento.", pes)}
+      ${bloco("2. Não pesáveis", "Peso fixo por caixa, pacote ou unidade.", np)}
+      ${jaNota.length ? `<h2>Já faturado (notas na fila)</h2><p class="sub">Conferir se já está separado; não somado acima.</p><div class="scroll"><table><thead><tr><th>✓</th><th class="v">Parada</th><th>Nota</th><th>Cód.</th><th>Produto</th><th class="v">Qtd</th><th>Un.</th><th class="v">Caixas</th></tr></thead><tbody>
+        ${jaNota.map(x => `<tr><td>☐</td><td class="v">${x.parada}</td><td>${esc(x.origem)}</td><td>${esc(x.codigo)}</td><td>${esc(x.descricao || "")}</td><td class="v">${qtdN(x.qtd)}</td><td>${esc(x.unidade)}</td><td class="v">${cxTxt(x.descricao, x.unidade, x.qtd)}</td></tr>`).join("")}</tbody></table></div>` : ""}
+      <div class="fila" style="margin-top:2em;gap:2em"><div style="flex:1;border-top:1px solid #333">Separado por</div><div style="flex:1;border-top:1px solid #333">Conferido por</div></div>`;
+  }
+  $("#pv-volta").addEventListener("click", () => { st.vista = null; desenhar(); });
+  $("#pv-imp").addEventListener("click", () => window.print());
+}
+
 async function telaCargasTeste() {
   if (!telaCargasTeste.st) telaCargasTeste.st = { desde: await inicioPelasNotas(), ate: "", ref: 1790, aguard: true, fat: false, mov: {} };
   const st = telaCargasTeste.st || (telaCargasTeste.st = { desde: inicioPadraoPedidos(), ate: "", ref: 1790, aguard: true, fat: false, mov: {} });
+  if (st.vista) return telaPrevisaoVista(st);
   tela.innerHTML = `<p class="vazio">Carregando pedidos…</p>`;
+  const prevs = await dadosPrevisoes();
   const desde = st.desde.replace("T", " "), ate = st.ate ? st.ate.replace("T", " ") : "9999";
   const [{ data: peds }, { data: regs }, { data: sinc }, manual, velis, varS] = await Promise.all([
     sb.from("pedidos_velis").select("*").gte("enviado_em", desde).lte("enviado_em", ate).order("enviado_em").limit(2000),
@@ -1092,6 +1193,8 @@ async function telaCargasTeste() {
     <p class="so-impr"><b>Pedidos de ${esc(fmtDH(st.desde))} até ${esc(fmtDH(st.ate))}</b> · leitura do Velis em ${esc(leitura)} · referência ${num(ref)} kg por caminhão (um Bongo) · impresso em ${esc(new Date().toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }))}</p>
     <p class="alerta sem-impr">Teste: só lê os pedidos do Velis. Não cria carga, não mexe nas notas da fila nem no Velis. A Santa Massa <b>não</b> está aqui (o Velis só tem a Avícola): o peso dela entra a mais no caminhão.</p>
     <p class="alerta so-impr">Teste da sugestão de cargas pelos pedidos do Velis, antes do faturamento. Só leitura: nada foi criado nem alterado. Pesos estimados pelos pedidos. A Santa Massa <b>não</b> está somada (o Velis só tem a Avícola): o peso dela entra a mais no caminhão.</p>
+    ${htmlPrevisoes(prevs)}
+    <h2>Sugestão de cargas por região</h2>
     <div class="cartao sem-impr"><div class="fila" style="flex-wrap:wrap;align-items:flex-end">
       <div style="flex:1 1 11em"><label for="ct-de">Pedidos desde <span class="pequeno">(padrão: 17h da véspera da última nota importada)</span></label><input id="ct-de" type="datetime-local" value="${esc(st.desde)}"></div>
       <div style="flex:1 1 11em"><label for="ct-ate">até (vazio = agora)</label><input id="ct-ate" type="datetime-local" value="${esc(st.ate)}"></div>
@@ -1123,6 +1226,7 @@ async function telaCargasTeste() {
   const ler = () => { st.desde = $("#ct-de").value || st.desde; st.ate = $("#ct-ate").value; st.ref = Number($("#ct-ref").value) || 1800; st.aguard = $("#ct-ag").checked; st.fat = $("#ct-fat").checked; };
   $("#ct-ok").addEventListener("click", () => { ler(); desenhar(); });
   $("#ct-pdf").addEventListener("click", () => { window.print(); });
+  ligarPrevisoes(prevs, st);
   $("#ct-ag").addEventListener("change", () => { ler(); desenhar(); });
   $("#ct-fat").addEventListener("change", () => { ler(); desenhar(); });
   $("#ct-ler").addEventListener("click", async ev => { ler(); ev.target.disabled = true; ev.target.textContent = "Lendo o Velis…";
