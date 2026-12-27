@@ -1152,7 +1152,7 @@ async function telaCargasTeste() {
   const notas = (nts || []).map(n => ({ ...n, cnpj: (n.clientes?.cnpj || "").replace(/\D/g, "") }));
   const casa = casarPedidosNotas(lp, notas);
   const situ = p => casa.has(p.id) ? "faturado" : (p.itens || []).every(i => i.qtd_faturada == null) ? "aguardando" : "sem_nota";
-  const NOME_SIT = { faturado: "já faturado", aguardando: "aguardando aprovação", sem_nota: "aprovado, sem nota no app" };
+  const NOME_SIT = { faturado: "nota já no app", aguardando: "ainda não faturado", sem_nota: "faturado, nota ainda não importada" };
   const cont = { faturado: 0, aguardando: 0, sem_nota: 0 }; lp.forEach(p => cont[situ(p)]++);
   const entra = lp.filter(p => { const s = situ(p); return s === "sem_nota" || (s === "aguardando" && st.aguard) || (s === "faturado" && st.fat); });
   const porCli = new Map();
@@ -1189,7 +1189,7 @@ async function telaCargasTeste() {
       return `<tr><td>${esc(p.cliente_nome || "")}</td><td>${esc(String(p.id))}</td><td>${esc(n.nota_k2 || "")}</td><td class="v">${num(w.kg, 1)}</td><td class="v">${num(kn, 1)}</td><td class="v">${w.kg ? num((kn - w.kg) / w.kg * 100, 1) + "%" : "—"}</td><td class="v">${num(w.kgVar, 1)} → ${num(kv, 1)}</td></tr>`; }).join("");
     provaHtml = `<div class="sem-impr"><h2>Prova de peso: pedido antes de faturar × nota</h2><p class="sub">Compara a quantidade do pedido guardada antes do faturamento com o peso da nota importada. Só pedidos cuja nota casou por CNPJ e valor.</p>
       <p class="alerta pequeno">Limitação: o par pedido × nota é feito por CNPJ e valor (±1%). Se o valor bate, a quantidade quase sempre bate também, então o peso igual aqui é esperado e <b>ainda não prova</b> o peso. Pedidos que mudaram de quantidade no faturamento mudam de valor e ficam sem par. A prova de verdade é o peso variável (carnes pesadas na separação), que só aparece quando houver item pesável casado.</p>
-      <p class="pequeno">Sem par: <b>${semPar.length} de ${comFoto.length} pedidos</b> com foto antes de faturar (${semParAg} aguardando aprovação, ${semParAp} aprovados sem nota casada) e <b>${notasSemPar} de ${notas.length} notas</b> do período sem pedido casado. A diferença de quantidade desses não entra na conta acima.</p>
+      <p class="pequeno">Sem par: <b>${semPar.length} de ${comFoto.length} pedidos</b> com foto antes de faturar (${semParAg} ainda não faturados, ${semParAp} faturados sem nota casada) e <b>${notasSemPar} de ${notas.length} notas</b> do período sem pedido casado. A diferença de quantidade desses não entra na conta acima.</p>
       <p><b>${prova.length} pedidos:</b> pedido ${num(sp, 0)} kg × nota ${num(sn, 0)} kg (${sp ? num((sn - sp) / sp * 100, 1) : 0}%). Só peso variável: ${num(spv, 0)} kg × ${num(snv, 0)} kg.</p>
       <details><summary>Ver pedido a pedido</summary><div class="scroll"><table><thead><tr><th>Cliente</th><th>Pedido</th><th>Nota</th><th class="v">Kg pedido</th><th class="v">Kg nota</th><th class="v">Dif.</th><th class="v">Variável (pedido → nota)</th></tr></thead><tbody>${linhas}</tbody></table></div></details></div>`;
   }
@@ -1209,9 +1209,9 @@ async function telaCargasTeste() {
       <div style="flex:0 0 auto"><button class="bt sec" id="ct-ok">Recalcular</button></div>
       <div style="flex:0 0 auto"><button class="bt" id="ct-ler">Ler pedidos do Velis agora</button></div></div>
       <p class="pequeno">Referência = um Bongo (1.790 kg pela lista da frota); serve para dividir as regiões. Cada carga mostra também o menor veículo cadastrado que comporta o peso. Paraibuna está com Ubatuba; para mandar com São José, use "Mover para" ou mude em Regiões por cidade. ${sinc ? `Última leitura: ${sinc.ultima_ok ? new Date(sinc.ultima_ok).toLocaleString("pt-BR") : "nunca"} · ${esc(sinc.resultado || "")}` : "Pedidos ainda não lidos."}</p>
-      <label class="pequeno" style="display:block;margin-top:.4em"><input type="checkbox" style="width:auto;display:inline;margin-right:.4em" id="ct-ag" ${st.aguard ? "checked" : ""}> incluir pedidos aguardando aprovação no Velis</label> &nbsp;
-      <label class="pequeno" style="display:block;margin-top:.4em"><input type="checkbox" style="width:auto;display:inline;margin-right:.4em" id="ct-fat" ${st.fat ? "checked" : ""}> incluir os já faturados (para comparar)</label></div>
-    <p><b>${lp.length} pedidos</b> no período: ${cont.sem_nota} aprovados sem nota no app, ${cont.aguardando} aguardando aprovação, ${cont.faturado} já faturados${st.fat ? "" : " (fora da sugestão)"}. Na sugestão: <b>${clientes.length} clientes, ${num(tot, 0)} kg</b>${totVar ? `, dos quais ${num(totVar, 0)} kg de peso variável (±${num(totVar * MARGEM_VAR, 0)} kg)` : ""}.</p>
+      <label class="pequeno" style="display:block;margin-top:.4em"><input type="checkbox" style="width:auto;display:inline;margin-right:.4em" id="ct-ag" ${st.aguard ? "checked" : ""}> incluir pedidos ainda não faturados</label> &nbsp;
+      <label class="pequeno" style="display:block;margin-top:.4em"><input type="checkbox" style="width:auto;display:inline;margin-right:.4em" id="ct-fat" ${st.fat ? "checked" : ""}> incluir os que já têm nota no app (para comparar)</label></div>
+    <p><b>${lp.length} pedidos</b> no período: ${cont.sem_nota} faturados com a nota ainda não importada, ${cont.aguardando} ainda não faturados, ${cont.faturado} com a nota já no app${st.fat ? "" : " (fora da sugestão)"}. Na sugestão: <b>${clientes.length} clientes, ${num(tot, 0)} kg</b>${totVar ? `, dos quais ${num(totVar, 0)} kg de peso variável (±${num(totVar * MARGEM_VAR, 0)} kg)` : ""}.</p>
     ${(naOficina || []).length ? `<p class="alerta pequeno">Fora da sugestão por estar na oficina: ${naOficina.map(v => `<b>${esc(inic(v.placa))}</b> (${esc(v.placa)}${v.manutencao_obs ? " · " + esc(v.manutencao_obs) : ""})`).join(", ")}.</p>` : ""}
     ${cargas.map(c => { const kv = c.cl.reduce((t, x) => t + x.kgVar, 0), sem = c.cl.reduce((t, x) => t + x.sem, 0);
       return `<div class="cartao"><h2 style="margin-top:0">${nomeCarga(c)}${c.semRegiao ? ' <span class="selo semplaca">cidade sem região</span>' : ""}</h2>
