@@ -135,7 +135,7 @@ async function iniciar() {
 function abasDoPapel() {
   if (eu.papel === "motorista") return [["rota", "Minha rota"]];
   if (eu.papel === "vendedor") return [["clientes", "Entregas"], ["avisos", "Avisos"], ["conta", "Minha conta"]];
-  return [["painel", "Painel"], ["importar", "Importar notas"], ["montar", "Montar carga"], ["romaneio", "Romaneio"], ["pesos", "Veículos e pesos"], ["cargasteste", "Cargas (teste)"], ["avisos", "Avisos"], ["pessoas", "Pessoas"], ["conta", "Minha conta"]];
+  return [["painel", "Painel"], ["importar", "Importar notas"], ["montar", "Montar carga"], ["rotas", "Rotas"], ["romaneio", "Romaneio"], ["pesos", "Veículos e pesos"], ["cargasteste", "Cargas (teste)"], ["avisos", "Avisos"], ["pessoas", "Pessoas"], ["conta", "Minha conta"]];
 }
 async function montarAbas() {
   let pend = 0;
@@ -154,7 +154,7 @@ function ouvirAvisos() {
 }
 
 function desenhar() {
-  const f = { rota: telaRota, avisos: telaAvisos, clientes: telaClientesVendedor, painel: telaPainel, romaneio: telaRomaneio, importar: telaImportar, montar: telaMontar, pesos: telaPesos, cargasteste: telaCargasTeste, pessoas: telaPessoas, conta: telaConta }[aba];
+  const f = { rota: telaRota, avisos: telaAvisos, clientes: telaClientesVendedor, painel: telaPainel, romaneio: telaRomaneio, importar: telaImportar, montar: telaMontar, rotas: telaRotas, pesos: telaPesos, cargasteste: telaCargasTeste, pessoas: telaPessoas, conta: telaConta }[aba];
   tela.innerHTML = `<p class="carregando">Carregando…</p>`;
   f().catch(e => { console.error(e); tela.innerHTML = `<p class="erro">Não consegui carregar: ${esc(e.message || e)}</p>`; });
 }
@@ -178,6 +178,7 @@ async function baixarRota() {
 function aplicarFila(entregas) {
   const porId = new Map(entregas.map(e => [e.id, e]));
   for (const it of lerFila()) {
+    if (it.tipo === "saida") continue;
     if (it.tipo === "ordem") { for (const u of it.ups) if (porId.has(u.id)) porId.get(u.id).ordem = u.ordem; continue; }
     for (const id of it.ids) { const e = porId.get(id); if (!e) continue;
       Object.assign(e, { status: it.status, marcado_em: it.em, motivo_id: it.motivo_id, observacao: it.observacao, devolucao: it.dev?.[id] ?? null, peso_devolvido_kg: it.dev?.[id] ? somaDev(it.dev[id]) : null, _naFila: true }); }
@@ -214,15 +215,22 @@ async function telaRota() {
   const paradas = agruparParadas(ents);
   const feitas = paradas.filter(p => ["entregue", "nao_entregue", "parcial"].includes(p.status)).length;
   const voltar = paradas.filter(p => p.status === "retornar").length;
-  const pendFila = fila.filter(f => f.tipo !== "ordem").length;
+  const pendFila = fila.filter(f => f.tipo !== "ordem" && f.tipo !== "saida").length;
+  const saida = sel.saiu_em || fila.find(f => f.tipo === "saida" && f.carga === sel.id)?.em || null;
   tela.innerHTML = `
     <div class="fila"><h1 style="flex:3">Rota de ${dataBR(sel.data)}</h1>
       ${cargas.length > 1 ? `<select id="sel-carga" aria-label="Escolher carga" style="flex:1">${cargas.map(c => `<option value="${c.id}" ${c.id === sel.id ? "selected" : ""}>${dataBR(c.data)} ${esc(c.placa || "")}</option>`).join("")}</select>` : ""}</div>
     ${sel.ajudante ? `<p class="pequeno">Ajudante: <b>${esc(sel.ajudante)}</b></p>` : ""}<p class="sub">${feitas} de ${paradas.length} paradas resolvidas${voltar ? ` · <b>${voltar} para retornar</b>` : ""}${pendFila ? ` · <b>${pendFila} marcação(ões) aguardando sinal</b>` : ""}</p>
     <p class="pequeno">${offline ? "Sem internet: usando a lista guardada no celular" : "Lista atualizada"} (baixada em ${horaBR(pacote.em)}). As marcações são enviadas sozinhas quando o celular pega sinal ou Wi-Fi.</p>
     <div class="barra"><i style="width:${paradas.length ? feitas / paradas.length * 100 : 0}%;background:var(--ok)"></i></div>
+    ${saida ? `<p class="pequeno">Saiu da empresa às <b>${horaBR(saida)}</b>. Ainda pode mudar a ordem, mas a mudança fica registrada para a logística.</p>`
+      : `<div class="cartao"><p class="pequeno" style="margin-top:0">Acerte a ordem das paradas <b>antes de carregar</b> (a primeira entrega entra por último no caminhão). Use as setas ou escolha a posição. Quando sair, toque abaixo.</p><button class="bt" id="r-saiu">Saí da empresa</button></div>`}
     <div id="paradas">${paradas.map((p, i) => cartaoParada(p, i, paradas.length)).join("")}</div>`;
   $("#sel-carga")?.addEventListener("change", e => { telaRota.sel = Number(e.target.value); desenhar(); });
+  $("#r-saiu")?.addEventListener("click", async () => { if (!confirm("Confirmar que saiu da empresa agora? Depois disso a ordem ainda pode mudar, mas fica registrada.")) return;
+    const f = lerFila().filter(x => !(x.tipo === "saida" && x.carga === sel.id)); f.push({ tipo: "saida", carga: sel.id, em: new Date().toISOString() }); gravarFila(f);
+    await enviarFila(true); toast("Saída registrada. Boa viagem!"); desenhar(); });
+  tela.querySelectorAll("[data-pos]").forEach(s => s.addEventListener("change", () => acaoParada("pos", paradas[Number(s.dataset.pos)], paradas, Number(s.dataset.pos), Number(s.value))));
   tela.querySelectorAll("[data-acao]").forEach(b => b.addEventListener("click", () => acaoParada(b.dataset.acao, paradas[Number(b.dataset.i)], paradas, Number(b.dataset.i))));
 }
 function agruparParadas(ents) {
@@ -249,7 +257,8 @@ function cartaoParada(p, i, n) {
   return `<div class="cartao parada ${p.status}">
     <div class="cab"><span class="num">${i + 1}</span><div class="tit"><h3>${esc(c.nome || "Cliente")}</h3>
       <div class="end">${esc(enderecoTexto(c))} · <a href="${mapa}" target="_blank" rel="noopener">mapa</a></div></div>
-      <div class="ordem"><button data-acao="sobe" data-i="${i}" aria-label="Subir" ${i === 0 ? "disabled" : ""}>↑</button> <button data-acao="desce" data-i="${i}" aria-label="Descer" ${i === n - 1 ? "disabled" : ""}>↓</button></div></div>
+      <div class="ordem"><button data-acao="sobe" data-i="${i}" aria-label="Subir" ${i === 0 ? "disabled" : ""}>↑</button> <button data-acao="desce" data-i="${i}" aria-label="Descer" ${i === n - 1 ? "disabled" : ""}>↓</button>
+        ${n > 2 ? `<select data-pos="${i}" aria-label="Levar para a posição" title="Levar para a posição" style="width:auto;padding:.2em;margin-top:.3em">${Array.from({ length: n }, (_, k) => `<option value="${k}" ${k === i ? "selected" : ""}>${k === i ? "posição " : "ir p/ "}${k + 1}</option>`).join("")}</select>` : ""}</div></div>
     <div class="notas">${p.entregas.map(e => `${e.empresas?.sigla ? esc(e.empresas.sigla) + " " : ""}NF ${esc(e.nota_k2)}`).join(", ")} · ${brl(p.valor)}</div>
     ${p.status !== "pendente" ? `<p><span class="selo ${p.status}">${NOME_STATUS[p.status]}</span> ${horaBR(e0.marcado_em)}${mot ? " · " + esc(mot) : ""}${e0.observacao ? " · " + esc(e0.observacao) : ""}</p>` : ""}
     ${p.entregas.filter(e => e.devolucao?.length).map(e => `<p class="pequeno"><b>NF ${esc(e.nota_k2)}</b> · ${esc(textoDevolucao(e, true))}</p>`).join("")}
@@ -268,10 +277,10 @@ function pegarGPS() {
     navigator.geolocation.getCurrentPosition(p => r({ lat: p.coords.latitude, lng: p.coords.longitude }), () => r(null), { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 });
   });
 }
-async function acaoParada(acao, p, paradas, i) {
-  if (acao === "sobe" || acao === "desce") {
-    const j = acao === "sobe" ? i - 1 : i + 1; if (j < 0 || j >= paradas.length) return;
-    [paradas[i], paradas[j]] = [paradas[j], paradas[i]];
+async function acaoParada(acao, p, paradas, i, pos) {
+  if (acao === "sobe" || acao === "desce" || acao === "pos") {
+    const j = acao === "pos" ? pos : acao === "sobe" ? i - 1 : i + 1; if (j < 0 || j >= paradas.length || j === i) return;
+    if (acao === "pos") { const [x] = paradas.splice(i, 1); paradas.splice(j, 0, x); } else [paradas[i], paradas[j]] = [paradas[j], paradas[i]];
     const ups = []; paradas.forEach((pp, k) => pp.entregas.forEach(e => ups.push({ id: e.id, ordem: (k + 1) * 10 })));
     const f = lerFila().filter(x => x.tipo !== "ordem" || x.carga !== telaRota.sel); f.push({ tipo: "ordem", carga: telaRota.sel, ups }); gravarFila(f);
     await enviarFila(true); return desenhar();
@@ -358,6 +367,10 @@ function reduzirFoto(file) {
 }
 function dataUrlParaBlob(d) { const [cab, b64] = d.split(","); const bin = atob(b64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new Blob([u], { type: cab.match(/:(.*?);/)[1] }); }
 async function gravarParada(item) {
+  if (item.tipo === "saida") {
+    const { error } = await comPrazo(sb.from("cargas").update({ saiu_em: item.em, saiu_por: eu.id }).eq("id", item.carga).is("saiu_em", null), 15000);
+    if (error) throw error; return;
+  }
   if (item.tipo === "ordem") {
     const rs = await comPrazo(Promise.all(item.ups.map(u => sb.from("entregas").update({ ordem: u.ordem }).eq("id", u.id))), 20000);
     const er = rs.find(r => r.error); if (er) throw er.error; return;
@@ -556,7 +569,9 @@ async function telaRomaneio() {
   }
   const futuras = cargas.filter(c => c.data >= hoje());
   const carga = cargas.find(c => c.id === st.carga) || futuras[futuras.length - 1] || cargas[0]; st.carga = carga.id;
-  const [{ data: ents }, varS] = await Promise.all([sb.from("entregas").select("*, clientes(*), empresas(codigo,nome,sigla), entrega_itens(*)").eq("carga_id", carga.id).order("ordem"), mapaVariavel()]);
+  const [{ data: ents }, varS, { data: evs }] = await Promise.all([sb.from("entregas").select("*, clientes(*), empresas(codigo,nome,sigla), entrega_itens(*)").eq("carga_id", carga.id).order("ordem"), mapaVariavel(),
+    sb.from("carga_eventos").select("tipo,em,pessoa_id").eq("carga_id", carga.id).order("em")]);
+  const mudOrdem = (evs || []).filter(x => x.tipo === "ordem");
   const l = ents || [];
   const paradas = agruparParadas(l);
   const emps = [...new Map(l.map(e => [e.empresa_id, e.empresas])).entries()].sort((a, b) => a[0] - b[0]);
@@ -581,6 +596,7 @@ async function telaRomaneio() {
       ${(pessoas || []).some(x => x.papel === "motorista" && x.ativo) ? "" : `<p class="pequeno">Nenhum motorista cadastrado: cadastre em Pessoas.</p>`}</div>
     <h1>Romaneio de carga · ${dataBR(carga.data)}</h1>
     <p class="sub">Veículo ${carga.placa ? `<b>${esc(inic(carga.placa))}</b> (${esc(carga.placa)})` : "—"} · Motorista ${esc(carga.motorista_id ? nomeP(carga.motorista_id) : "—")}${carga.ajudante ? ` · Ajudante ${esc(carga.ajudante)}` : ""} · ${esc(carga.regiao || "")}</p>
+    ${carga.saiu_em ? `<p class="pequeno sem-impr">Saiu da empresa às <b>${new Date(carga.saiu_em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</b>.${mudOrdem.length ? ` <span class="alerta">Ordem das paradas mudada depois da saída: ${mudOrdem.map(x => `${new Date(x.em).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })} (${esc(nomeP(x.pessoa_id))})`).join(", ")}.</span>` : ""}</p>` : `<p class="pequeno sem-impr">Ainda não saiu da empresa: o motorista pode acertar a ordem no celular antes de carregar.</p>`}
     <div class="sem-impr">${barraOcupacao(soma(l, "peso_calc_kg"), Number((veiculos || []).find(v => v.placa === carga.placa)?.capacidade_kg) || null)}</div>
     ${l.some(e => e.itens_sem_peso) ? `<p class="pequeno alerta sem-impr">${l.reduce((t, e) => t + (e.itens_sem_peso || 0), 0)} item(ns) sem peso nesta carga: o peso real é maior. Cadastre em <b>Veículos e pesos</b>.</p>` : ""}
     <div class="scroll"><table><thead><tr><th>Empresa</th><th class="v">Paradas</th><th class="v">Notas</th><th class="v">Volumes</th><th class="v">Peso (kg)</th><th class="v">Valor</th></tr></thead><tbody>
@@ -797,19 +813,26 @@ async function importarNotas(notas, ja) {
 
 // ---------- Montar carga (gestores) ----------
 async function telaMontar() {
-  const st = telaMontar.f || (telaMontar.f = { de: "", ate: "", cidade: "", empresa: "", marcadas: new Set(), viagem: proximoDiaUtil(hoje()) });
-  const [{ data }, { data: abertas }, { data: pess }] = await Promise.all([
+  const st = telaMontar.f || (telaMontar.f = { de: "", ate: "", cidade: "", empresa: "", rota: "", marcadas: new Set(), viagem: proximoDiaUtil(hoje()) });
+  const [{ data }, { data: abertas }, { data: pess }, { data: rotasL }, coord] = await Promise.all([
     sb.from("entregas").select("id,empresa_id,nota_k2,valor,volumes,peso_calc_kg,itens_sem_peso,emissao,placa_nota,pendencia,saida_prevista,veiculo_previsto,cliente_id,clientes(nome,cidade,uf,bairro),empresas(codigo,nome,sigla)").is("carga_id", null).eq("status", "pendente").order("emissao").limit(2000),
-    sb.from("cargas").select("id,data,placa,motorista_id,regiao,entregas(peso_calc_kg)").gte("data", addDias(hoje(), -3)).order("data").order("id"),
-    sb.from("pessoas").select("id,nome")]);
+    sb.from("cargas").select("id,data,placa,motorista_id,regiao,rota_id,entregas(id,cliente_id,nota_k2,status,peso_calc_kg,clientes(nome,cidade))").gte("data", addDias(hoje(), -3)).order("data").order("id"),
+    sb.from("pessoas").select("id,nome"), sb.from("rotas").select("*").eq("ativo", true).order("nome"), mapaCoord()]);
+  const rota = (rotasL || []).find(r => String(r.id) === String(st.rota)) || null;
   const nomeP = id => pess?.find(x => x.id === id)?.nome || "";
   const { data: veics } = await sb.from("veiculos").select("placa,capacidade_kg");
   const capDe = placa => Number(veics?.find(v => v.placa === placa)?.capacidade_kg) || null;
   const pesoCarga = c => (c.entregas || []).reduce((t, e) => t + Number(e.peso_calc_kg || 0), 0);
   const todas = data || [];
   const cidades = [...new Set(todas.map(e => e.clientes?.cidade).filter(Boolean))].sort();
-  const vis = todas.filter(e => (!st.de || (e.emissao || "") >= st.de) && (!st.ate || (e.emissao || "") <= st.ate) && (!st.cidade || e.clientes?.cidade === st.cidade) && (!st.empresa || String(e.empresa_id) === st.empresa))
-    .sort((a, b) => ((a.clientes?.cidade || "") + (a.clientes?.nome || "") + (a.emissao || "")).localeCompare((b.clientes?.cidade || "") + (b.clientes?.nome || "") + (b.emissao || "")));
+  const vis = todas.filter(e => (!st.de || (e.emissao || "") >= st.de) && (!st.ate || (e.emissao || "") <= st.ate) && (!st.cidade || e.clientes?.cidade === st.cidade) && (!st.empresa || String(e.empresa_id) === st.empresa) && (!rota || rota.cidades.includes(semAcentoUp(e.clientes?.cidade))))
+    .sort(rota ? (a, b) => compararRota(rota)(a.clientes, b.clientes) || (a.emissao || "").localeCompare(b.emissao || "")
+      : (a, b) => ((a.clientes?.cidade || "") + (a.clientes?.nome || "") + (a.emissao || "")).localeCompare((b.clientes?.cidade || "") + (b.clientes?.nome || "") + (b.emissao || "")));
+  // equilíbrio: cargas de hoje em diante, por dia
+  const dias = [...new Set((abertas || []).filter(c => c.data >= hoje()).map(c => c.data))];
+  const nomeC = c => `${dataBR(c.data)} · ${esc(c.regiao || "carga " + c.id)} · ${esc(c.placa ? inic(c.placa) : "sem veículo")}`;
+  const equis = dias.map(d => sugerirEquilibrio((abertas || []).filter(c => c.data === d), capDe, coord)).filter(q => q.sug.length);
+  const sugs = equis.flatMap(q => q.sug);
   for (const id of [...st.marcadas]) if (!todas.some(e => e.id === id)) st.marcadas.delete(id);
   const marc = todas.filter(e => st.marcadas.has(e.id));
   const soma = (arr, k) => arr.reduce((t, e) => t + Number(e[k] || 0), 0);
@@ -822,12 +845,14 @@ async function telaMontar() {
       : k > REF_BONGO_ALERTA ? `<b>${esc(inic(pl))}</b> (${esc(pl)}): ${kg(k)} nas notas, perto do limite de um Bongo (${kg(REF_BONGO_ALERTA)} a ${kg(REF_BONGO)}, estimativa).` : ""; }).filter(Boolean);
   tela.innerHTML = `<h1>Montar carga</h1><p class="sub">${todas.length} notas aguardando carga. Filtre, marque as que vão no caminhão e crie a carga. Veículo e motorista você escolhe depois, no Romaneio.</p>
     ${alertasPlaca.map(a => `<p class="alerta">Peso por placa da nota: ${a}</p>`).join("")}
+    ${equis.length ? htmlEquilibrio({ sug: sugs }, nomeC) : ""}
     <div class="cartao"><div class="fila" style="flex-wrap:wrap">
+      <div><label for="m-rota">Rota</label><select id="m-rota"><option value="">Todas as cidades</option>${(rotasL || []).map(r => `<option value="${r.id}" ${String(r.id) === String(st.rota) ? "selected" : ""}>${esc(r.nome)}${r.a_confirmar ? " (a confirmar)" : ""}</option>`).join("")}</select></div>
       <div><label for="m-de">Emissão de</label><input type="date" id="m-de" value="${st.de}"></div>
       <div><label for="m-ate">até</label><input type="date" id="m-ate" value="${st.ate}"></div>
       <div><label for="m-cid">Cidade</label><select id="m-cid"><option value="">Todas</option>${cidades.map(c => `<option ${c === st.cidade ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></div>
       <div><label for="m-emp">Empresa</label><select id="m-emp"><option value="">Todas</option>${empresas.filter(x => minhasEmpresas.includes(x.id)).map(x => `<option value="${x.id}" ${String(x.id) === st.empresa ? "selected" : ""}>${esc(sigla(x))}</option>`).join("")}</select></div>
-    </div></div>
+    </div>${rota ? `<p class="pequeno">Rota <b>${esc(rota.nome)}</b>: ${rota.cidades.map(esc).join(" → ")}. A lista já está na ordem da rota (cidades e bairros) e a carga nasce nela. Costuma sair: ${rota.dias_sugeridos.length ? rota.dias_sugeridos.map(d => DIAS_SEM[d]).join(", ") : "sem dia fixo"} (só sugestão).${rota.a_confirmar ? " Ordem ainda a confirmar em Rotas." : ""}</p>` : ""}</div>
     <p class="pequeno"><button class="link" id="m-todas">marcar as ${vis.length} da lista</button> · <button class="link" id="m-nenhuma">desmarcar tudo</button></p>
     <div class="scroll"><table><thead><tr><th><input type="checkbox" id="m-tudo" title="Marcar ou desmarcar todas da lista" aria-label="Marcar ou desmarcar todas da lista" ${vis.length && vis.every(e => st.marcadas.has(e.id)) ? "checked" : ""} ${vis.length ? "" : "disabled"}></th><th>Emp.</th><th>Emissão</th><th>NF</th><th>Cliente</th><th>Cidade</th><th title="Placa que veio na nota. Nota da Avícola sem placa pode ser retirada pelo cliente ou carga montada de última hora.">Placa na nota</th><th class="v">Peso</th><th class="v">Valor</th></tr></thead><tbody>
     ${vis.map(e => `<tr><td><input type="checkbox" data-id="${e.id}" ${st.marcadas.has(e.id) ? "checked" : ""} aria-label="Incluir NF ${esc(e.nota_k2)}"></td><td><b>${esc(sigla(e.empresas))}</b></td><td>${dataBR(e.emissao)}</td><td>${esc(e.nota_k2)}</td><td>${esc(e.clientes?.nome)}<div class="pequeno">${esc(e.clientes?.bairro || "")}</div>${e.saida_prevista ? `<div><span class="selo variavel">sai ${dataBR(e.saida_prevista)}${e.veiculo_previsto ? " · " + esc(inic(e.veiculo_previsto)) + " (" + esc(e.veiculo_previsto) + ")" : ""}</span> <button class="link" data-saida="${e.id}">tirar a data</button></div>` : ""}${e.pendencia ? `<div><span class="selo semplaca">pendente</span> <span class="pequeno alerta">${esc(e.pendencia)}</span> <button class="link" data-pend="${e.id}">resolvido</button></div>` : ""}</td><td>${esc(e.clientes?.cidade || "")}/${esc(e.clientes?.uf || "")}</td><td>${e.placa_nota ? esc(e.placa_nota) : e.empresas?.codigo === "santa_massa" ? `<span class="pequeno">—</span>` : `<span class="selo semplaca" title="Pode ser cliente que retira ou carga de última hora: decida antes de montar">sem placa</span>`}</td><td class="v">${kg(e.peso_calc_kg)}${e.itens_sem_peso ? `<div class="pequeno alerta">${e.itens_sem_peso} item(ns) sem peso</div>` : ""}</td><td class="v">${brl(e.valor)}</td></tr>`).join("") || `<tr><td colspan="9" class="vazio">Nenhuma nota aguardando carga${todas.length ? " com esses filtros" : ". Importe os XMLs em Importar notas"}.</td></tr>`}
@@ -839,7 +864,10 @@ async function telaMontar() {
       <p class="erro" id="m-msg"></p><div class="fila" style="flex-wrap:wrap;gap:.5em"><button class="bt" id="m-ok">${st.destino ? "Adicionar à carga" : "Criar carga"}</button><button class="bt sec" id="m-retira" title="O cliente buscou a mercadoria na empresa: a nota sai da fila sem ir para caminhão">Cliente retira</button></div></div>
     <details class="cartao" id="m-ret"><summary>Notas marcadas como "cliente retira" (últimos 15 dias)</summary><div id="m-ret-lista" class="pequeno">Carregando…</div></details>`;
   const f = (id, k) => $(id).addEventListener("change", e => { st[k] = e.target.value; desenhar(); });
-  f("#m-de", "de"); f("#m-ate", "ate"); f("#m-cid", "cidade"); f("#m-emp", "empresa");
+  f("#m-rota", "rota"); f("#m-de", "de"); f("#m-ate", "ate");
+  tela.querySelectorAll("[data-equi]").forEach(b => b.addEventListener("click", async () => { const s = sugs[Number(b.dataset.equi)];
+    if (!confirm(`Passar ${s.paradas.length} cliente(s), ${kg(s.kg)}, para a outra carga?\n\n${s.paradas.map(p => "• " + (p.nome || "") + " (" + p.cidade + ", " + kg(p.kg) + ")").join("\n")}`)) return;
+    b.disabled = true; try { await passarNotas(s.paradas, s.de.c.id, s.para.c.id); toast("Notas passadas. Confira a ordem no Romaneio das duas cargas."); } catch (er) { toast("Erro: " + er.message); } desenhar(); })); f("#m-cid", "cidade"); f("#m-emp", "empresa");
   $("#m-viagem").addEventListener("change", e => st.viagem = e.target.value);
   const ocup = () => { const m = todas.filter(e => st.marcadas.has(e.id)), pm = soma(m, "peso_calc_kg"); const c = (abertas || []).find(x => String(x.id) === String(st.destino || ""));
     $("#m-ocup").innerHTML = c ? `<p class="pequeno">Carga com as marcadas:</p>${barraOcupacao(pesoCarga(c) + pm, capDe(c.placa))}` : m.length ? `<p class="pequeno">Peso marcado: ${kg(pm)}. A capacidade aparece quando a carga tiver veículo.</p>${pm > REF_BONGO ? `<p class="alerta pequeno">Passa de ${kg(REF_BONGO)}, o limite de um Bongo (estimativa).</p>` : pm > REF_BONGO_ALERTA ? `<p class="pequeno alerta">Perto do limite de um Bongo (${kg(REF_BONGO_ALERTA)} a ${kg(REF_BONGO)}, estimativa).</p>` : ""}` : ""; };
@@ -888,20 +916,161 @@ async function telaMontar() {
     try {
       let base = 0; const jaNaCarga = new Map();
       if (destino) { const { data: ex } = await sb.from("entregas").select("cliente_id,ordem").eq("carga_id", destino); (ex || []).forEach(x => { base = Math.max(base, x.ordem || 0); if (!jaNaCarga.has(x.cliente_id)) jaNaCarga.set(x.cliente_id, x.ordem); }); }
-      else { r = await sb.from("cargas").insert({ data: viagem, placa: null, motorista_id: null, ufs: [...new Set(sel.map(e => e.clientes?.uf).filter(Boolean))], regiao: [...new Set(sel.map(e => e.clientes?.cidade).filter(Boolean))].join(", "), origem: "xml", criado_por: eu.id }).select("id").single();
+      else { r = await sb.from("cargas").insert({ data: viagem, placa: null, motorista_id: null, ufs: [...new Set(sel.map(e => e.clientes?.uf).filter(Boolean))], regiao: rota ? rota.nome : [...new Set(sel.map(e => e.clientes?.cidade).filter(Boolean))].join(", "), rota_id: rota?.id || null, origem: "xml", criado_por: eu.id }).select("id").single();
         if (r.error) throw r.error; }
-      const ord = [...sel].sort((a, b) => ((a.clientes?.cidade || "") + (a.clientes?.bairro || "") + (a.clientes?.nome || "")).localeCompare((b.clientes?.cidade || "") + (b.clientes?.bairro || "") + (b.clientes?.nome || "")));
+      const rotaC = rota || (destino ? (rotasL || []).find(r => r.id === (abertas || []).find(c => c.id === destino)?.rota_id) : null);
+      const ord = rotaC ? [...sel].sort((a, b) => compararRota(rotaC)(a.clientes, b.clientes)) : [...sel].sort((a, b) => ((a.clientes?.cidade || "") + (a.clientes?.bairro || "") + (a.clientes?.nome || "")).localeCompare((b.clientes?.cidade || "") + (b.clientes?.bairro || "") + (b.clientes?.nome || "")));
       const ordemCli = new Map(jaNaCarga); ord.forEach(e => { if (!ordemCli.has(e.cliente_id)) { base += 10; ordemCli.set(e.cliente_id, base); } });
       for (const [cid, ordem] of ordemCli) { const ids = sel.filter(e => e.cliente_id === cid).map(e => e.id);
         const { error } = await sb.from("entregas").update({ carga_id: r.data.id, ordem }).in("id", ids).is("carga_id", null);
         if (error) { if (nova) { await sb.from("entregas").update({ carga_id: null }).eq("carga_id", r.data.id); await sb.from("cargas").delete().eq("id", r.data.id); } throw error; } }
-      if (destino) { const { data: tudo } = await sb.from("entregas").select("clientes(cidade,uf)").eq("carga_id", destino);
-        await sb.from("cargas").update({ ufs: [...new Set((tudo || []).map(x => x.clientes?.uf).filter(Boolean))], regiao: [...new Set((tudo || []).map(x => x.clientes?.cidade).filter(Boolean))].join(", ") }).eq("id", destino); }
+      if (destino) await ajustarRegiaoCarga(destino);
       st.marcadas.clear();
       st.destino = ""; telaRomaneio.f = { carga: r.data.id }; aba = "romaneio"; montarAbas(); desenhar(); toast(nova ? "Carga criada. Escolha o veículo e o motorista." : "Notas adicionadas à carga.");
     } catch (er) { console.error(er); btn.disabled = false; btn.textContent = "Tentar de novo"; $("#m-msg").textContent = "Erro: " + er.message; }
   });
 }
+
+// ---------- Rotas (gestores) ----------
+// Rota = cidades na ordem de entrega e, dentro da cidade, bairros na ordem. O dia é só sugestão: nunca trava a carga.
+// Rotas vizinhas saem da distância entre as cidades (coordenada aproximada do centro, tabela cidades_coord), sem serviço de mapa externo.
+const DIAS_SEM = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+const FATOR_ESTRADA = 1.3, VIZINHA_KM = 70; // km de estrada estimados = linha reta x 1,3; vizinha = até ~70 km de estrada
+function kmReta(a, b) { const r = Math.PI / 180, dLa = (b.lat - a.lat) * r, dLo = (b.lon - a.lon) * r;
+  const h = Math.sin(dLa / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLo / 2) ** 2; return 6371 * 2 * Math.asin(Math.sqrt(h)); }
+async function mapaCoord() { const { data } = await sb.from("cidades_coord").select("cidade,lat,lon"); return new Map((data || []).map(c => [c.cidade, { lat: Number(c.lat), lon: Number(c.lon) }])); }
+function kmCidades(ca, cb, coord) { // menor distância de estrada estimada entre duas listas de cidades
+  let m = Infinity; for (const x of ca) for (const y of cb) { const a = coord.get(semAcentoUp(x)), b = coord.get(semAcentoUp(y)); if (a && b) m = Math.min(m, kmReta(a, b) * FATOR_ESTRADA); } return m; }
+function rotasVizinhas(r, rotas, coord) {
+  return rotas.filter(o => o.id !== r.id && o.ativo).map(o => ({ o, km: kmCidades(r.cidades, o.cidades, coord) })).filter(x => x.km <= VIZINHA_KM).sort((a, b) => a.km - b.km); }
+// posição de uma nota na rota: cidade, depois bairro cadastrado (bairro fora da lista vai para o fim da cidade), depois bairro e nome
+function chaveRota(rota, cli) {
+  const cid = semAcentoUp(cli?.cidade), ic = rota ? rota.cidades.indexOf(cid) : -1, bs = (rota?.bairros || {})[cid] || [], b = semAcentoUp(cli?.bairro);
+  let ib = bs.findIndex(x => x === b); if (ib < 0 && b) ib = bs.findIndex(x => b.includes(x) || x.includes(b));
+  return [ic < 0 ? 999 : ic, ib < 0 ? 999 : ib, b, semAcentoUp(cli?.nome)]; }
+function compararRota(rota) { return (a, b) => { const x = chaveRota(rota, a), y = chaveRota(rota, b);
+  for (let i = 0; i < 4; i++) { if (x[i] < y[i]) return -1; if (x[i] > y[i]) return 1; } return 0; }; }
+
+async function telaRotas() {
+  const st = telaRotas.f || (telaRotas.f = { aberta: null });
+  const [{ data: rotas }, coord, { data: clis }, { data: devs }] = await Promise.all([
+    sb.from("rotas").select("*").order("nome"), mapaCoord(),
+    sb.from("clientes").select("id,nome,cidade,uf,bairro,entregar_primeiro,entregar_primeiro_motivo,entregar_primeiro_obs").order("nome"),
+    sb.from("entregas").select("cliente_id,status,marcado_em,motivos(codigo)").in("status", ["nao_entregue", "parcial", "retornar"]).gte("marcado_em", addDias(hoje(), -90)).limit(3000)]);
+  const rs = rotas || [], cl = clis || [];
+  const cidadeRotas = new Map(); rs.filter(r => r.ativo).forEach(r => r.cidades.forEach(c => cidadeRotas.set(c, [...(cidadeRotas.get(c) || []), r.nome])));
+  const cidadesCli = [...new Set(cl.map(c => semAcentoUp(c.cidade)).filter(Boolean))].sort();
+  const semRota = cidadesCli.filter(c => !cidadeRotas.has(c));
+  const emDuas = [...cidadeRotas].filter(([, n]) => n.length > 1);
+  const todasCid = [...new Set([...coord.keys(), ...cidadesCli, ...rs.flatMap(r => r.cidades)])].sort();
+  const bairrosDe = cid => [...new Set(cl.filter(c => semAcentoUp(c.cidade) === cid).map(c => semAcentoUp(c.bairro)).filter(Boolean))].sort();
+  const NOME_MOT = { horario: "Horário de recebimento", temperatura: "Temperatura da mercadoria", outro: "Outro" };
+  const devCli = new Map(); for (const d of devs || []) { const m = d.motivos?.codigo; if (m !== "horario" && m !== "temperatura") continue;
+    const x = devCli.get(d.cliente_id) || { horario: 0, temperatura: 0 }; x[m]++; devCli.set(d.cliente_id, x); }
+  const marcados = cl.filter(c => c.entregar_primeiro);
+  const cartao = r => { const viz = rotasVizinhas(r, rs, coord), semCoord = r.cidades.filter(c => !coord.has(c)), aberta = st.aberta === r.id;
+    return `<div class="cartao"><div class="fila" style="justify-content:space-between;align-items:center;flex-wrap:wrap">
+      <h2 style="margin:0">${esc(r.nome)} ${r.a_confirmar ? '<span class="selo semplaca">a confirmar</span>' : ""}${r.ativo ? "" : ' <span class="selo">desativada</span>'}</h2>
+      <button class="bt sec mini" style="flex:0 0 auto;width:auto" data-abrir="${r.id}">${aberta ? "Fechar" : "Editar"}</button></div>
+      <p><b>Ordem:</b> ${r.cidades.map((c, i) => `${i + 1}. ${esc(c)}${(r.bairros?.[c] || []).length ? ` <span class="pequeno">(${r.bairros[c].length} bairros na ordem)</span>` : ""}`).join(" → ") || "<i>sem cidades</i>"}</p>
+      <p class="pequeno">Costuma sair: ${r.dias_sugeridos.length ? r.dias_sugeridos.map(d => DIAS_SEM[d]).join(", ") : "sem dia fixo"} (só sugestão; o dia de cada carga é livre).${r.obs ? " · " + esc(r.obs) : ""}</p>
+      <p class="pequeno">Pode dividir carga com (pela distância entre as cidades): ${viz.length ? viz.map(v => `<b>${esc(v.o.nome)}</b> ~${num(v.km, 0)} km`).join(", ") : "nenhuma rota a menos de " + VIZINHA_KM + " km"}.${semCoord.length ? ` <span class="alerta">Sem coordenada (fora da conta): ${semCoord.map(esc).join(", ")}.</span>` : ""}</p>
+      ${aberta ? `<div class="sem-impr" style="border-top:1px solid #ddd;padding-top:.6em">
+        <div class="fila" style="flex-wrap:wrap;align-items:flex-end"><div style="flex:2 1 14em"><label for="ro-nome">Nome</label><input id="ro-nome" value="${esc(r.nome)}"></div>
+          <div style="flex:3 1 18em"><label for="ro-obs">Observação</label><input id="ro-obs" value="${esc(r.obs || "")}"></div></div>
+        <p class="pequeno" style="margin:.6em 0 .2em">Costuma sair (só sugestão):</p><div class="fila" style="flex-wrap:wrap;gap:.8em">${DIAS_SEM.map((d, i) => `<label class="pequeno"><input type="checkbox" style="width:auto;display:inline" data-dia="${i}" ${r.dias_sugeridos.includes(i) ? "checked" : ""}> ${d}</label>`).join("")}</div>
+        <h3>Cidades na ordem de entrega</h3>
+        <div class="scroll"><table><tbody>${r.cidades.map((c, i) => `<tr><td>${i + 1}</td><td><b>${esc(c)}</b>
+          <div class="pequeno">Bairros na ordem: ${(r.bairros?.[c] || []).map((b, j) => `<span style="white-space:nowrap">${j + 1}. ${esc(b)} <button class="link" data-bsob="${esc(c)}|${j}" aria-label="Subir bairro">↑</button><button class="link" data-btira="${esc(c)}|${j}" aria-label="Tirar bairro">✕</button></span>`).join(" · ") || "nenhum (ficam em ordem alfabética)"}</div>
+          <div class="fila" style="gap:.3em;margin-top:.2em"><input data-bnovo="${esc(c)}" list="ro-b-${i}" placeholder="bairro" style="max-width:14em"><datalist id="ro-b-${i}">${bairrosDe(c).filter(b => !(r.bairros?.[c] || []).includes(b)).map(b => `<option value="${esc(b)}">`).join("")}</datalist><button class="bt sec mini" style="flex:0 0 auto;width:auto" data-badd="${esc(c)}">+ bairro</button></div></td>
+          <td style="white-space:nowrap"><button class="bt sec mini" data-cmov="${i}" data-dir="-1" ${i === 0 ? "disabled" : ""} aria-label="Subir">↑</button> <button class="bt sec mini" data-cmov="${i}" data-dir="1" ${i === r.cidades.length - 1 ? "disabled" : ""} aria-label="Descer">↓</button> <button class="bt sec mini" data-ctira="${i}" aria-label="Tirar ${esc(c)}">✕</button></td></tr>`).join("")}</tbody></table></div>
+        <div class="fila" style="flex-wrap:wrap;align-items:flex-end;margin-top:.4em"><div style="flex:1 1 14em"><label for="ro-cid">Acrescentar cidade no fim</label><input id="ro-cid" list="ro-cids" placeholder="ex.: TREMEMBE"><datalist id="ro-cids">${todasCid.filter(c => !r.cidades.includes(c)).map(c => `<option value="${esc(c)}">`).join("")}</datalist></div><div><button class="bt sec" id="ro-cadd">Acrescentar</button></div></div>
+        <div class="fila" style="flex-wrap:wrap;gap:1em;margin-top:.6em"><label class="pequeno"><input type="checkbox" style="width:auto;display:inline" id="ro-conf" ${r.a_confirmar ? "" : "checked"}> rota conferida (tira o "a confirmar")</label>
+          <label class="pequeno"><input type="checkbox" style="width:auto;display:inline" id="ro-ativo" ${r.ativo ? "checked" : ""}> ativa</label></div>
+        <p><button class="bt" id="ro-salvar">Salvar nome, observação e dias</button></p></div>` : ""}</div>`; };
+  tela.innerHTML = `<h1>Rotas de entrega</h1>
+    <p class="sub">Cada rota tem as cidades na ordem de entrega e, dentro de cada cidade, os bairros na ordem. Em <b>Montar carga</b>, ao escolher a rota, as notas já entram nessa sequência; no Romaneio as setas continuam valendo. O dia é só sugestão.</p>
+    ${rs.some(r => r.a_confirmar) ? `<p class="alerta pequeno">${rs.filter(r => r.a_confirmar).length} rota(s) a confirmar: rascunho tirado das regiões do app. Confira a ordem das cidades e marque "rota conferida".</p>` : ""}
+    ${semRota.length ? `<p class="alerta pequeno">Cidades de clientes fora de qualquer rota: ${semRota.map(esc).join(", ")}.</p>` : ""}
+    ${emDuas.length ? `<p class="pequeno">Cidades em mais de uma rota: ${emDuas.map(([c, n]) => `${esc(c)} (${n.map(esc).join(", ")})`).join("; ")}.</p>` : ""}
+    <p class="sem-impr"><button class="bt sec" id="ro-nova">+ Nova rota</button></p>
+    ${rs.map(cartao).join("") || `<p class="vazio">Nenhuma rota cadastrada.</p>`}
+    <h2>Clientes que precisam ir primeiro <span class="selo semplaca">preparado</span></h2>
+    <p class="sub">Só o cadastro, por enquanto <b>sem efeito na ordem das paradas</b>. Marque o cliente e o motivo (horário de recebimento, temperatura da mercadoria) conforme as devoluções forem mostrando. A regra de pôr na frente fica para depois.</p>
+    ${devCli.size ? `<details class="cartao"><summary>Devoluções por horário ou temperatura nos últimos 90 dias (${devCli.size} cliente(s))</summary><table><tbody>${[...devCli].map(([id, x]) => { const c = cl.find(y => y.id === id); return `<tr><td>${esc(c?.nome || "cliente " + id)}<div class="pequeno">${esc(c?.cidade || "")}</div></td><td>${x.horario ? x.horario + "× horário" : ""} ${x.temperatura ? x.temperatura + "× temperatura" : ""}</td><td>${c?.entregar_primeiro ? "já marcado" : `<button class="link" data-pmarca="${id}" data-mot="${x.temperatura >= x.horario ? "temperatura" : "horario"}">marcar</button>`}</td></tr>`; }).join("")}</tbody></table></details>` : `<p class="pequeno">Nenhuma devolução por horário ou temperatura registrada nos últimos 90 dias.</p>`}
+    <div class="cartao"><div class="fila" style="flex-wrap:wrap;align-items:flex-end">
+      <div style="flex:2 1 16em"><label for="pp-cli">Cliente</label><input id="pp-cli" list="pp-clis" placeholder="nome do cliente"><datalist id="pp-clis">${cl.map(c => `<option value="${esc(c.nome)} · ${esc(c.cidade || "")}">`).join("")}</datalist></div>
+      <div style="flex:1 1 10em"><label for="pp-mot">Motivo</label><select id="pp-mot">${Object.entries(NOME_MOT).map(([k, n]) => `<option value="${k}">${n}</option>`).join("")}</select></div>
+      <div style="flex:2 1 14em"><label for="pp-obs">Observação</label><input id="pp-obs" placeholder="ex.: recebe só até 10h"></div>
+      <div><button class="bt sec" id="pp-ok">Marcar</button></div></div>
+      ${marcados.length ? `<table style="margin-top:.6em"><tbody>${marcados.map(c => `<tr><td>${esc(c.nome)}<div class="pequeno">${esc(c.cidade || "")}</div></td><td>${esc(NOME_MOT[c.entregar_primeiro_motivo] || "")}</td><td>${esc(c.entregar_primeiro_obs || "")}</td><td><button class="link" data-pdesm="${c.id}">desmarcar</button></td></tr>`).join("")}</tbody></table>` : `<p class="pequeno">Nenhum cliente marcado.</p>`}</div>`;
+  const r = rs.find(x => x.id === st.aberta);
+  const gravar = async (campos, msg) => { const { error } = await sb.from("rotas").update({ ...campos, atualizado_em: new Date().toISOString() }).eq("id", r.id); toast(error ? "Erro: " + error.message : msg || "Rota salva."); if (!error) desenhar(); };
+  tela.querySelectorAll("[data-abrir]").forEach(b => b.addEventListener("click", () => { const id = Number(b.dataset.abrir); st.aberta = st.aberta === id ? null : id; desenhar(); }));
+  $("#ro-nova").addEventListener("click", async () => { const nome = prompt("Nome da nova rota:"); if (!nome?.trim()) return;
+    const { data, error } = await sb.from("rotas").insert({ nome: nome.trim(), a_confirmar: false }).select("id").single(); if (error) { toast("Erro: " + error.message); return; } st.aberta = data.id; desenhar(); });
+  if (r) {
+    $("#ro-salvar").addEventListener("click", () => gravar({ nome: $("#ro-nome").value.trim() || r.nome, obs: $("#ro-obs").value.trim() || null, dias_sugeridos: [...tela.querySelectorAll("[data-dia]:checked")].map(x => Number(x.dataset.dia)) }));
+    $("#ro-conf").addEventListener("change", e => gravar({ a_confirmar: !e.target.checked }, e.target.checked ? "Rota marcada como conferida." : "Rota voltou para a confirmar."));
+    $("#ro-ativo").addEventListener("change", e => gravar({ ativo: e.target.checked }, e.target.checked ? "Rota ativa." : "Rota desativada."));
+    $("#ro-cadd").addEventListener("click", () => { const c = semAcentoUp($("#ro-cid").value); if (!c) return; if (r.cidades.includes(c)) { toast("Essa cidade já está na rota."); return; }
+      if (!coord.has(c)) toast("Cidade sem coordenada: entra na rota, mas fica fora da conta de rotas vizinhas.", 5000); gravar({ cidades: [...r.cidades, c] }); });
+    tela.querySelectorAll("[data-cmov]").forEach(b => b.addEventListener("click", () => { const i = Number(b.dataset.cmov), j = i + Number(b.dataset.dir), l = [...r.cidades]; [l[i], l[j]] = [l[j], l[i]]; gravar({ cidades: l }); }));
+    tela.querySelectorAll("[data-ctira]").forEach(b => b.addEventListener("click", () => { const i = Number(b.dataset.ctira); if (!confirm(`Tirar ${r.cidades[i]} desta rota?`)) return;
+      const bs = { ...(r.bairros || {}) }; delete bs[r.cidades[i]]; gravar({ cidades: r.cidades.filter((_, k) => k !== i), bairros: bs }); }));
+    tela.querySelectorAll("[data-badd]").forEach(b => b.addEventListener("click", () => { const c = b.dataset.badd, v = semAcentoUp(tela.querySelector(`[data-bnovo="${CSS.escape(c)}"]`).value); if (!v) return;
+      const l = [...(r.bairros?.[c] || [])]; if (l.includes(v)) { toast("Esse bairro já está na lista."); return; } gravar({ bairros: { ...(r.bairros || {}), [c]: [...l, v] } }, "Bairro acrescentado."); }));
+    tela.querySelectorAll("[data-bsob]").forEach(b => b.addEventListener("click", () => { const [c, j] = b.dataset.bsob.split("|"), k = Number(j); if (!k) return;
+      const l = [...r.bairros[c]]; [l[k - 1], l[k]] = [l[k], l[k - 1]]; gravar({ bairros: { ...r.bairros, [c]: l } }, "Ordem dos bairros salva."); }));
+    tela.querySelectorAll("[data-btira]").forEach(b => b.addEventListener("click", () => { const [c, j] = b.dataset.btira.split("|"); gravar({ bairros: { ...r.bairros, [c]: r.bairros[c].filter((_, k) => k !== Number(j)) } }, "Bairro tirado."); }));
+  }
+  const marcar = async (id, mot, obs) => { const { error } = await sb.from("clientes").update({ entregar_primeiro: true, entregar_primeiro_motivo: mot, entregar_primeiro_obs: obs || null }).eq("id", id); toast(error ? "Erro: " + error.message : "Cliente marcado (ainda sem efeito na ordem)."); if (!error) desenhar(); };
+  $("#pp-ok").addEventListener("click", () => { const v = $("#pp-cli").value, c = cl.find(x => `${x.nome} · ${x.cidade || ""}` === v) || cl.find(x => x.nome === v);
+    if (!c) { toast("Escolha o cliente da lista."); return; } marcar(c.id, $("#pp-mot").value, $("#pp-obs").value.trim()); });
+  tela.querySelectorAll("[data-pmarca]").forEach(b => b.addEventListener("click", () => marcar(Number(b.dataset.pmarca), b.dataset.mot, "")));
+  tela.querySelectorAll("[data-pdesm]").forEach(b => b.addEventListener("click", async () => { const { error } = await sb.from("clientes").update({ entregar_primeiro: false, entregar_primeiro_motivo: null, entregar_primeiro_obs: null }).eq("id", Number(b.dataset.pdesm)); toast(error ? "Erro: " + error.message : "Desmarcado."); if (!error) desenhar(); }));
+}
+
+// ---------- Equilíbrio entre cargas do mesmo dia ----------
+// Carga acima da capacidade (cadastrada, ou um Bongo como estimativa) + carga vizinha (rota a até VIZINHA_KM) com folga:
+// sugere clientes inteiros (todas as notas pendentes do cliente) para passar, os mais perto da carga que recebe primeiro. Só sugere; a pessoa confirma.
+function sugerirEquilibrio(cargasDia, capDe, coord) {
+  const info = cargasDia.map(c => { const cap = capDe(c.placa), ents = c.entregas || [];
+    return { c, cap: cap || REF_BONGO, capReal: !!cap, peso: ents.reduce((t, e) => t + Number(e.peso_calc_kg || 0), 0), cids: [...new Set(ents.map(e => semAcentoUp(e.clientes?.cidade)).filter(Boolean))] }; });
+  const sug = [];
+  for (const de of info.filter(x => x.peso > x.cap)) {
+    let excesso = de.peso - de.cap;
+    const porCli = new Map(); for (const e of de.c.entregas || []) { if (e.status !== "pendente") continue;
+      const p = porCli.get(e.cliente_id) || { cliente_id: e.cliente_id, nome: e.clientes?.nome, cidade: semAcentoUp(e.clientes?.cidade), kg: 0, ids: [], notas: [] };
+      p.kg += Number(e.peso_calc_kg || 0); p.ids.push(e.id); p.notas.push(e.nota_k2); porCli.set(e.cliente_id, p); }
+    const paradas = [...porCli.values()];
+    const recebe = info.filter(x => x !== de && x.peso < x.cap).map(x => ({ x, km: kmCidades(de.cids, x.cids, coord) })).filter(r => r.km <= VIZINHA_KM).sort((a, b) => a.km - b.km);
+    for (const r of recebe) { if (excesso <= 0) break;
+      let livre = r.x.cap - r.x.peso; const lev = [];
+      const cand = paradas.filter(p => !p.usada).map(p => ({ p, km: kmCidades([p.cidade], r.x.cids, coord) })).filter(q => q.km < Infinity).sort((a, b) => a.km - b.km || a.p.kg - b.p.kg);
+      for (const { p, km } of cand) { if (excesso <= 0) break; if (p.kg > livre || !p.kg) continue; lev.push({ ...p, km }); p.usada = true; livre -= p.kg; excesso -= p.kg; }
+      if (lev.length) { const k = lev.reduce((t, p) => t + p.kg, 0); sug.push({ de, para: r.x, km: r.km, paradas: lev, kg: k }); r.x.peso += k; de.peso -= k; }
+    }
+    if (excesso > 0) sug.push({ de, falta: excesso });
+  }
+  return { info, sug };
+}
+async function ajustarRegiaoCarga(id) { // carga sem rota: região = cidades das notas (como ao criar)
+  const { data: c } = await sb.from("cargas").select("rota_id").eq("id", id).single(); if (c?.rota_id) return;
+  const { data: tudo } = await sb.from("entregas").select("clientes(cidade,uf)").eq("carga_id", id);
+  await sb.from("cargas").update({ ufs: [...new Set((tudo || []).map(x => x.clientes?.uf).filter(Boolean))], regiao: [...new Set((tudo || []).map(x => x.clientes?.cidade).filter(Boolean))].join(", ") }).eq("id", id); }
+async function passarNotas(paradas, deId, paraId) {
+  const { data: ex } = await sb.from("entregas").select("ordem").eq("carga_id", paraId); let base = Math.max(0, ...(ex || []).map(x => x.ordem || 0));
+  for (const p of paradas) { base += 10; const { error } = await sb.from("entregas").update({ carga_id: paraId, ordem: base }).in("id", p.ids).eq("carga_id", deId).eq("status", "pendente"); if (error) throw error; }
+  await ajustarRegiaoCarga(deId); await ajustarRegiaoCarga(paraId); }
+function htmlEquilibrio(eq, nomeC) {
+  if (!eq.sug.length) return "";
+  return `<div class="cartao"><h2 style="margin-top:0">Equilíbrio entre as cargas do dia</h2>
+    <p class="pequeno">Carga acima do limite e carga vizinha com folga (rotas a até ~${VIZINHA_KM} km pelas cidades). O app só sugere: nada muda sem você confirmar. Cliente vai inteiro (todas as notas dele).</p>
+    ${eq.sug.map((s, i) => s.falta ? `<p class="alerta">${nomeC(s.de.c)}: ainda sobram ${kg(s.falta)} acima de ${kg(s.de.cap)}${s.de.capReal ? "" : " (estimativa de um Bongo; carga sem veículo)"}, sem carga vizinha com folga. Pode precisar de outro caminhão.</p>`
+      : `<div style="border-top:1px solid #ddd;padding:.5em 0"><p><b>${nomeC(s.de.c)}</b> passou de ${kg(s.de.cap)}${s.de.capReal ? "" : " (estimativa de um Bongo)"} → passar <b>${s.paradas.length} cliente(s), ${kg(s.kg)}</b> para <b>${nomeC(s.para.c)}</b> (~${num(s.km, 0)} km entre as rotas), que fica com ${kg(s.para.peso)} de ${kg(s.para.cap)}.</p>
+        <ul class="pequeno">${s.paradas.map(p => `<li>${esc(p.nome || "")} · ${esc(p.cidade)} · ${kg(p.kg)} · NF ${p.notas.map(esc).join(", ")}</li>`).join("")}</ul>
+        <button class="bt sec mini" data-equi="${i}">Passar estas notas</button></div>`).join("")}</div>`; }
 
 // ---------- Veículos e pesos (gestores) ----------
 async function telaPesos() {
