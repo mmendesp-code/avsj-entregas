@@ -1081,7 +1081,7 @@ async function dadosPrevisoes() {
       for (const m of mudancasPedido(p)) mudou.push({ ...m, pedido: id });
       for (const it of p.itens || []) { let q = Number(it.qtd || 0); const un = (it.unidade || "").toUpperCase(), pes = !!it.pesavel || varS.has("1|" + it.codigo);
         let kg = null, est = false, arred = null; const cf = !pes && un === "KG" ? cxF.get(String(it.codigo)) : null;
-        if (cf && !multiplo(q, cf.caixa)) { const cx = Math.ceil(q / cf.caixa - 0.005); arred = { de: q, cx, caixa: cf.caixa }; q = Math.round(cx * cf.caixa * 1000) / 1000; }
+        if (cf && q >= cf.caixa && !multiplo(q, cf.caixa)) { /* abaixo de 1 caixa pode sair fracionado: fica o pedido */ const cx = Math.ceil(q / cf.caixa - 0.005); arred = { de: q, cx, caixa: cf.caixa }; q = Math.round(cx * cf.caixa * 1000) / 1000; }
         if (pes || un === "KG") kg = q; else { const r = pesoItem({ codigo: it.codigo, quantidade: q, unidade: un, descricao: it.descricao }, manual, 1, velis); kg = r.peso_kg; est = true; }
         itens.push({ codigo: it.codigo, descricao: it.descricao, unidade: un, qtd: q, pes, kg, est, arred, origem: "pedido " + id }); } }
     for (const nf of s.notas || []) { const n = ntM.get(String(nf)); if (!n) { falta.push("NF " + nf); continue; } valor += Number(n.valor || 0);
