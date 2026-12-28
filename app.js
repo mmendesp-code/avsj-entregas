@@ -825,7 +825,7 @@ async function telaMontar() {
   const pesoCarga = c => (c.entregas || []).reduce((t, e) => t + Number(e.peso_calc_kg || 0), 0);
   const todas = data || [];
   const cidades = [...new Set(todas.map(e => e.clientes?.cidade).filter(Boolean))].sort();
-  const vis = todas.filter(e => (!st.de || (e.emissao || "") >= st.de) && (!st.ate || (e.emissao || "") <= st.ate) && (!st.cidade || e.clientes?.cidade === st.cidade) && (!st.empresa || String(e.empresa_id) === st.empresa) && (!rota || rota.cidades.includes(semAcentoUp(e.clientes?.cidade))))
+  const vis = todas.filter(e => (!st.de || (e.emissao || "") >= st.de) && (!st.ate || (e.emissao || "") <= st.ate) && (!st.cidade || e.clientes?.cidade === st.cidade) && (!st.empresa || String(e.empresa_id) === st.empresa) && (!rota || naRota(rota, e.clientes)))
     .sort(rota ? (a, b) => compararRota(rota)(a.clientes, b.clientes) || (a.emissao || "").localeCompare(b.emissao || "")
       : (a, b) => ((a.clientes?.cidade || "") + (a.clientes?.nome || "") + (a.emissao || "")).localeCompare((b.clientes?.cidade || "") + (b.clientes?.nome || "") + (b.emissao || "")));
   // equilíbrio: cargas de hoje em diante, por dia
@@ -852,7 +852,7 @@ async function telaMontar() {
       <div><label for="m-ate">até</label><input type="date" id="m-ate" value="${st.ate}"></div>
       <div><label for="m-cid">Cidade</label><select id="m-cid"><option value="">Todas</option>${cidades.map(c => `<option ${c === st.cidade ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></div>
       <div><label for="m-emp">Empresa</label><select id="m-emp"><option value="">Todas</option>${empresas.filter(x => minhasEmpresas.includes(x.id)).map(x => `<option value="${x.id}" ${String(x.id) === st.empresa ? "selected" : ""}>${esc(sigla(x))}</option>`).join("")}</select></div>
-    </div>${rota ? `<p class="pequeno">Rota <b>${esc(rota.nome)}</b>: ${rota.cidades.map(esc).join(" → ")}. A lista já está na ordem da rota (cidades e bairros) e a carga nasce nela. Costuma sair: ${rota.dias_sugeridos.length ? rota.dias_sugeridos.map(d => DIAS_SEM[d]).join(", ") : "sem dia fixo"} (só sugestão).${rota.a_confirmar ? " Ordem ainda a confirmar em Rotas." : ""}</p>` : ""}</div>
+    </div>${rota ? `<p class="pequeno">Rota <b>${esc(rota.nome)}</b>: ${rota.cidades.map(esc).join(" → ")}${(rota.ufs || []).length ? " + outras cidades de " + rota.ufs.map(esc).join(", ") : ""}. A lista já está na ordem da rota (cidades e bairros) e a carga nasce nela. Costuma sair: ${rota.dias_sugeridos.length ? rota.dias_sugeridos.map(d => DIAS_SEM[d]).join(", ") : "sem dia fixo"} (só sugestão).${rota.a_confirmar ? " Ordem ainda a confirmar em Rotas." : ""}</p>` : ""}</div>
     <p class="pequeno"><button class="link" id="m-todas">marcar as ${vis.length} da lista</button> · <button class="link" id="m-nenhuma">desmarcar tudo</button></p>
     <div class="scroll"><table><thead><tr><th><input type="checkbox" id="m-tudo" title="Marcar ou desmarcar todas da lista" aria-label="Marcar ou desmarcar todas da lista" ${vis.length && vis.every(e => st.marcadas.has(e.id)) ? "checked" : ""} ${vis.length ? "" : "disabled"}></th><th>Emp.</th><th>Emissão</th><th>NF</th><th>Cliente</th><th>Cidade</th><th title="Placa que veio na nota. Nota da Avícola sem placa pode ser retirada pelo cliente ou carga montada de última hora.">Placa na nota</th><th class="v">Peso</th><th class="v">Valor</th></tr></thead><tbody>
     ${vis.map(e => `<tr><td><input type="checkbox" data-id="${e.id}" ${st.marcadas.has(e.id) ? "checked" : ""} aria-label="Incluir NF ${esc(e.nota_k2)}"></td><td><b>${esc(sigla(e.empresas))}</b></td><td>${dataBR(e.emissao)}</td><td>${esc(e.nota_k2)}</td><td>${esc(e.clientes?.nome)}<div class="pequeno">${esc(e.clientes?.bairro || "")}</div>${e.saida_prevista ? `<div><span class="selo variavel">sai ${dataBR(e.saida_prevista)}${e.veiculo_previsto ? " · " + esc(inic(e.veiculo_previsto)) + " (" + esc(e.veiculo_previsto) + ")" : ""}</span> <button class="link" data-saida="${e.id}">tirar a data</button></div>` : ""}${e.pendencia ? `<div><span class="selo semplaca">pendente</span> <span class="pequeno alerta">${esc(e.pendencia)}</span> <button class="link" data-pend="${e.id}">resolvido</button></div>` : ""}</td><td>${esc(e.clientes?.cidade || "")}/${esc(e.clientes?.uf || "")}</td><td>${e.placa_nota ? esc(e.placa_nota) : e.empresas?.codigo === "santa_massa" ? `<span class="pequeno">—</span>` : `<span class="selo semplaca" title="Pode ser cliente que retira ou carga de última hora: decida antes de montar">sem placa</span>`}</td><td class="v">${kg(e.peso_calc_kg)}${e.itens_sem_peso ? `<div class="pequeno alerta">${e.itens_sem_peso} item(ns) sem peso</div>` : ""}</td><td class="v">${brl(e.valor)}</td></tr>`).join("") || `<tr><td colspan="9" class="vazio">Nenhuma nota aguardando carga${todas.length ? " com esses filtros" : ". Importe os XMLs em Importar notas"}.</td></tr>`}
@@ -948,6 +948,7 @@ function chaveRota(rota, cli) {
   const cid = semAcentoUp(cli?.cidade), ic = rota ? rota.cidades.indexOf(cid) : -1, bs = (rota?.bairros || {})[cid] || [], b = semAcentoUp(cli?.bairro);
   let ib = bs.findIndex(x => x === b); if (ib < 0 && b) ib = bs.findIndex(x => b.includes(x) || x.includes(b));
   return [ic < 0 ? 999 : ic, ib < 0 ? 999 : ib, b, semAcentoUp(cli?.nome)]; }
+function naRota(rota, cli) { return rota.cidades.includes(semAcentoUp(cli?.cidade)) || (rota.ufs || []).includes((cli?.uf || "").toUpperCase()); }
 function compararRota(rota) { return (a, b) => { const x = chaveRota(rota, a), y = chaveRota(rota, b);
   for (let i = 0; i < 4; i++) { if (x[i] < y[i]) return -1; if (x[i] > y[i]) return 1; } return 0; }; }
 
@@ -960,7 +961,7 @@ async function telaRotas() {
   const rs = rotas || [], cl = clis || [];
   const cidadeRotas = new Map(); rs.filter(r => r.ativo).forEach(r => r.cidades.forEach(c => cidadeRotas.set(c, [...(cidadeRotas.get(c) || []), r.nome])));
   const cidadesCli = [...new Set(cl.map(c => semAcentoUp(c.cidade)).filter(Boolean))].sort();
-  const semRota = cidadesCli.filter(c => !cidadeRotas.has(c));
+  const semRota = [...new Set(cl.filter(c => c.cidade && !rs.some(r => r.ativo && naRota(r, c))).map(c => semAcentoUp(c.cidade)))].sort();
   const emDuas = [...cidadeRotas].filter(([, n]) => n.length > 1);
   const todasCid = [...new Set([...coord.keys(), ...cidadesCli, ...rs.flatMap(r => r.cidades)])].sort();
   const bairrosDe = cid => [...new Set(cl.filter(c => semAcentoUp(c.cidade) === cid).map(c => semAcentoUp(c.bairro)).filter(Boolean))].sort();
@@ -972,7 +973,7 @@ async function telaRotas() {
     return `<div class="cartao"><div class="fila" style="justify-content:space-between;align-items:center;flex-wrap:wrap">
       <h2 style="margin:0">${esc(r.nome)} ${r.a_confirmar ? '<span class="selo semplaca">a confirmar</span>' : ""}${r.ativo ? "" : ' <span class="selo">desativada</span>'}</h2>
       <button class="bt sec mini" style="flex:0 0 auto;width:auto" data-abrir="${r.id}">${aberta ? "Fechar" : "Editar"}</button></div>
-      <p><b>Ordem:</b> ${r.cidades.map((c, i) => `${i + 1}. ${esc(c)}${(r.bairros?.[c] || []).length ? ` <span class="pequeno">(${r.bairros[c].length} bairros na ordem)</span>` : ""}`).join(" → ") || "<i>sem cidades</i>"}</p>
+      <p><b>Ordem:</b> ${r.cidades.map((c, i) => `${i + 1}. ${esc(c)}${(r.bairros?.[c] || []).length ? ` <span class="pequeno">(${r.bairros[c].length} bairros na ordem)</span>` : ""}`).join(" → ") || "<i>sem cidades</i>"}${(r.ufs || []).length ? ` <span class="pequeno">+ qualquer outra cidade de ${r.ufs.map(esc).join(", ")} (no fim)</span>` : ""}</p>
       <p class="pequeno">Costuma sair: ${r.dias_sugeridos.length ? r.dias_sugeridos.map(d => DIAS_SEM[d]).join(", ") : "sem dia fixo"} (só sugestão; o dia de cada carga é livre).${r.obs ? " · " + esc(r.obs) : ""}</p>
       <p class="pequeno">Pode dividir carga com (pela distância entre as cidades): ${viz.length ? viz.map(v => `<b>${esc(v.o.nome)}</b> ~${num(v.km, 0)} km`).join(", ") : "nenhuma rota a menos de " + VIZINHA_KM + " km"}.${semCoord.length ? ` <span class="alerta">Sem coordenada (fora da conta): ${semCoord.map(esc).join(", ")}.</span>` : ""}</p>
       ${aberta ? `<div class="sem-impr" style="border-top:1px solid #ddd;padding-top:.6em">
