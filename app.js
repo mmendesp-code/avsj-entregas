@@ -579,8 +579,8 @@ async function telaRomaneio() {
   const itens = new Map();
   for (const e of l) for (const it of e.entrega_itens || []) {
     const k = e.empresa_id + "|" + it.codigo + "|" + it.unidade;
-    if (!itens.has(k)) itens.set(k, { emp: e.empresas?.nome, codigo: it.codigo, descricao: it.descricao, unidade: it.unidade, q: 0, v: 0, kg: 0, sem: 0, orig: new Set(), vari: varS.has(e.empresa_id + "|" + it.codigo) });
-    const x = itens.get(k); x.q += Number(it.quantidade || 0); x.v += Number(it.valor || 0); if (it.peso_kg == null) x.sem++; else { x.kg += Number(it.peso_kg); if (it.peso_origem) x.orig.add(it.peso_origem); }
+    if (!itens.has(k)) itens.set(k, { emp: e.empresas?.nome, codigo: it.codigo, descricao: embNota(it.descricao).base, unidade: it.unidade, q: 0, v: 0, kg: 0, sem: 0, orig: new Set(), vari: varS.has(e.empresa_id + "|" + it.codigo) });
+    const x = itens.get(k); somaEmb(x, it.descricao); x.q += Number(it.quantidade || 0); x.v += Number(it.valor || 0); if (it.peso_kg == null) x.sem++; else { x.kg += Number(it.peso_kg); if (it.peso_origem) x.orig.add(it.peso_origem); }
   }
   const listaItens = [...itens.values()].sort((a, b) => (a.emp + a.descricao).localeCompare(b.emp + b.descricao));
   const semItens = l.filter(e => !(e.entrega_itens || []).length).length;
@@ -605,7 +605,7 @@ async function telaRomaneio() {
     <h2>Itens para carregar</h2>
     ${semItens ? `<p class="pequeno sem-impr">${semItens} nota(s) sem itens: foram importadas antes desta versão. Importe os XMLs de novo para completar (não duplica).</p>` : ""}
     <div class="scroll"><table><thead><tr>${emps.length > 1 ? "<th>Empresa</th>" : ""}<th>Código</th><th>Produto</th><th>Un.</th><th class="v">Quantidade</th><th class="v">Peso (kg)</th><th class="v esconde-cel">Valor</th></tr></thead><tbody>
-    ${listaItens.map(x => `<tr${x.sem ? ' class="item-sem-peso"' : ""}>${emps.length > 1 ? `<td>${esc(x.emp)}</td>` : ""}<td>${esc(x.codigo)}</td><td>${esc(x.descricao)}${x.vari ? SELO_VAR : ""}${x.sem ? ` <span class="selo semplaca">sem peso</span>` : ""}</td><td>${esc(x.unidade)}</td><td class="v">${num(x.q, x.q % 1 ? 3 : 0)}</td><td class="v">${x.sem && !x.kg ? "—" : num(x.kg, x.kg % 1 ? 1 : 0)}${x.orig.size ? `<div class="pequeno origem-peso sem-impr">${[...x.orig].map(o => esc(ORIGEM_PESO[o] || o)).join(" + ")}</div>` : ""}</td><td class="v esconde-cel">${brl(x.v)}</td></tr>`).join("") || `<tr><td colspan="7" class="vazio">Sem itens.</td></tr>`}
+    ${listaItens.map(x => `<tr${x.sem ? ' class="item-sem-peso"' : ""}>${emps.length > 1 ? `<td>${esc(x.emp)}</td>` : ""}<td>${esc(x.codigo)}</td><td>${esc(x.descricao)}${x.vari ? SELO_VAR : ""}${x.sem ? ` <span class="selo semplaca">sem peso</span>` : ""}${embHtml(x)}</td><td>${esc(x.unidade)}</td><td class="v">${num(x.q, x.q % 1 ? 3 : 0)}</td><td class="v">${x.sem && !x.kg ? "—" : num(x.kg, x.kg % 1 ? 1 : 0)}${x.orig.size ? `<div class="pequeno origem-peso sem-impr">${[...x.orig].map(o => esc(ORIGEM_PESO[o] || o)).join(" + ")}</div>` : ""}</td><td class="v esconde-cel">${brl(x.v)}</td></tr>`).join("") || `<tr><td colspan="7" class="vazio">Sem itens.</td></tr>`}
     </tbody></table></div>
     <h2>Paradas na ordem da rota</h2>
     <div class="scroll"><table class="romaneio"><thead><tr><th>#</th><th>Cliente</th><th>Notas</th><th class="v">Vol.</th><th class="v">Peso</th><th class="v">Valor</th><th>Recebido por</th><th class="sem-impr">Ordem</th></tr></thead><tbody>
@@ -651,8 +651,8 @@ async function telaSeparacao(data) {
   const itens = new Map(); let semItens = 0;
   for (const e of ents || []) { if (!(e.entrega_itens || []).length) semItens++;
     for (const it of e.entrega_itens || []) { const k = e.empresa_id + "|" + it.codigo + "|" + it.unidade;
-      if (!itens.has(k)) itens.set(k, { emp: sigla(e.empresas), codigo: it.codigo, descricao: it.descricao, unidade: it.unidade, total: 0, por: {}, vari: varS.has(e.empresa_id + "|" + it.codigo), sem: false });
-      const x = itens.get(k), q = Number(it.quantidade || 0); x.total += q; if (it.peso_kg == null) x.sem = true; x.por[e.carga_id] = (x.por[e.carga_id] || 0) + q; } }
+      if (!itens.has(k)) itens.set(k, { emp: sigla(e.empresas), codigo: it.codigo, descricao: embNota(it.descricao).base, unidade: it.unidade, total: 0, por: {}, vari: varS.has(e.empresa_id + "|" + it.codigo), sem: false });
+      const x = itens.get(k), q = Number(it.quantidade || 0); somaEmb(x, it.descricao); x.total += q; if (it.peso_kg == null) x.sem = true; x.por[e.carga_id] = (x.por[e.carga_id] || 0) + q; } }
   const lista = [...itens.values()].sort((a, b) => (a.emp + a.descricao).localeCompare(b.emp + b.descricao));
   const q = v => v ? num(v, v % 1 ? 3 : 0) : "";
   tela.innerHTML = `<div class="fila sem-impr"><button class="bt sec" id="s-volta">← Voltar ao romaneio</button><input type="date" id="s-data" value="${data}" aria-label="Data das viagens"><button class="bt" id="s-imp">Imprimir</button></div>
@@ -660,7 +660,7 @@ async function telaSeparacao(data) {
     <p class="sub">${cs.length} carga(s) · produtos somados de todas as notas das cargas deste dia.</p>
     ${semItens ? `<p class="pequeno sem-impr">${semItens} nota(s) sem itens: importe os XMLs de novo para completar.</p>` : ""}
     <div class="scroll"><table><thead><tr><th>Emp.</th><th>Código</th><th>Produto</th><th>Un.</th>${cs.map((c, i) => `<th class="v">Carga ${i + 1}<div class="pequeno">${esc(nomeC(c))}</div></th>`).join("")}<th class="v">Total</th></tr></thead><tbody>
-    ${lista.map(x => `<tr${x.sem ? ' class="item-sem-peso"' : ""}><td>${esc(x.emp)}</td><td>${esc(x.codigo)}</td><td>${esc(x.descricao)}${x.vari ? SELO_VAR : ""}${x.sem ? ` <span class="selo semplaca">sem peso</span>` : ""}</td><td>${esc(x.unidade)}</td>${cs.map(c => `<td class="v">${q(x.por[c.id])}</td>`).join("")}<td class="v"><b>${q(x.total)}</b></td></tr>`).join("") || `<tr><td colspan="${5 + cs.length}" class="vazio">Nenhuma carga com itens nesse dia.</td></tr>`}
+    ${lista.map(x => `<tr${x.sem ? ' class="item-sem-peso"' : ""}><td>${esc(x.emp)}</td><td>${esc(x.codigo)}</td><td>${esc(x.descricao)}${x.vari ? SELO_VAR : ""}${x.sem ? ` <span class="selo semplaca">sem peso</span>` : ""}${embHtml(x)}</td><td>${esc(x.unidade)}</td>${cs.map(c => `<td class="v">${q(x.por[c.id])}</td>`).join("")}<td class="v"><b>${q(x.total)}</b></td></tr>`).join("") || `<tr><td colspan="${5 + cs.length}" class="vazio">Nenhuma carga com itens nesse dia.</td></tr>`}
     </tbody></table></div><p class="pequeno">Gerado em ${new Date().toLocaleString("pt-BR")}.</p>`;
   $("#s-volta").addEventListener("click", () => desenhar());
   $("#s-imp").addEventListener("click", () => window.print());
@@ -1217,6 +1217,15 @@ async function inicioPelasNotas() { // pedidos depois das 17h do dia anterior à
 // ---------- Previsão de carga com ordem de entrega (antes do faturamento) ----------
 // Lista de paradas guardada em previsoes_carga; itens e pesos vêm na hora dos pedidos do Velis (pedidos_velis) e das notas já na fila.
 // Não é carga real: não cria carga, não mexe na fila, não grava no Velis.
+// O K2 põe no fim do nome do produto a embalagem DAQUELA nota ("... 9MMK 2 CX", "... K 3 PC").
+// Somando várias notas, esse texto não vale como total: tira do nome e soma o de cada nota.
+const EMB_NOTA = /\s+(\d+)\s+(CX|PC|PCS|PCT|PT|UN|SC|FD|BD)\s*$/i;
+function embNota(desc) { const d = desc || "", m = d.match(EMB_NOTA);
+  if (!m || /(?:C\/|COM|X)\s*$/i.test(d.slice(0, m.index))) return { base: d, n: null, un: null };
+  return { base: d.slice(0, m.index).trim(), n: Number(m[1]), un: m[2].toUpperCase() }; }
+function somaEmb(x, desc) { const e = embNota(desc); if (e.n == null) { x.embFalta = true; return; } x.emb = x.emb || {}; x.emb[e.un] = (x.emb[e.un] || 0) + e.n; }
+const embTotal = x => { const ks = Object.keys(x.emb || {}); return !x.embFalta && ks.length === 1 ? `${num(x.emb[ks[0]], 0)} ${ks[0]}` : ""; };
+const embHtml = x => { const t = embTotal(x); return t ? `<div class="pequeno">Total das notas: <b>${esc(t)}</b></div>` : (x.emb ? `<div class="pequeno">Embalagens: confira nas notas</div>` : ""); };
 const cxTxt = (desc, un, q) => { const d = (desc || "").toUpperCase();
   if (un === "CX") return qtdN(q) + " cx";
   let m = d.match(/(?:CX|CAIXAS?)\s*(?:C\/|COM)\s*(\d+(?:,\d+)?)\s*K/);
