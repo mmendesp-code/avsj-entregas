@@ -950,9 +950,11 @@ function chaveRota(rota, cli) {
   return [ic < 0 ? 999 : ic, ib < 0 ? 999 : ib, b, semAcentoUp(cli?.nome)]; }
 const soDig = v => (v || "").replace(/\D/g, "");
 // rota por cliente (Redes, lista de CNPJs) tem prioridade: cliente de rede não cai na rota da cidade
-function naRota(rota, cli, todas) { const cn = soDig(cli?.cnpj);
-  if ((rota.cnpjs || []).length) return !!cn && rota.cnpjs.includes(cn);
-  if (cn && (todas || []).some(o => o.ativo && o.id !== rota.id && (o.cnpjs || []).includes(cn))) return false;
+// exceção: cidade em cidades_vencem_redes de uma rota (Litoral) leva a loja de rede para essa rota
+function naRota(rota, cli, todas) { const cn = soDig(cli?.cnpj), cid = semAcentoUp(cli?.cidade);
+  const venceRede = o => o.ativo && (o.cidades_vencem_redes || []).includes(cid);
+  if ((rota.cnpjs || []).length) return !!cn && rota.cnpjs.includes(cn) && !(todas || []).some(o => o.id !== rota.id && venceRede(o));
+  if (cn && !venceRede(rota) && (todas || []).some(o => o.ativo && o.id !== rota.id && (o.cnpjs || []).includes(cn))) return false;
   return rota.cidades.includes(semAcentoUp(cli?.cidade)) || (rota.ufs || []).includes((cli?.uf || "").toUpperCase()); }
 function compararRota(rota) { return (a, b) => { const x = chaveRota(rota, a), y = chaveRota(rota, b);
   for (let i = 0; i < 4; i++) { if (x[i] < y[i]) return -1; if (x[i] > y[i]) return 1; } return 0; }; }
@@ -979,6 +981,7 @@ async function telaRotas() {
       <h2 style="margin:0">${esc(r.nome)} ${r.a_confirmar ? '<span class="selo semplaca">a confirmar</span>' : ""}${r.ativo ? "" : ' <span class="selo">desativada</span>'}</h2>
       <button class="bt sec mini" style="flex:0 0 auto;width:auto" data-abrir="${r.id}">${aberta ? "Fechar" : "Editar"}</button></div>
       <p><b>Ordem:</b> ${r.cidades.map((c, i) => `${i + 1}. ${esc(c)}${(r.bairros?.[c] || []).length ? ` <span class="pequeno">(${r.bairros[c].length} bairros na ordem)</span>` : ""}`).join(" → ") || "<i>sem cidades</i>"}${(r.ufs || []).length ? ` <span class="pequeno">+ qualquer outra cidade de ${r.ufs.map(esc).join(", ")} (no fim)</span>` : ""}</p>
+      ${(r.cidades_vencem_redes || []).length ? `<p class="pequeno">Loja de rede em ${r.cidades_vencem_redes.map(esc).join(", ")} vai nesta rota, não na rota de redes.</p>` : ""}
       ${(r.cnpjs || []).length ? `<p class="pequeno">Rota por cliente: <b>${r.cnpjs.length} lojas</b> (CNPJ). Essas notas saem desta rota e não da rota da cidade.${(() => { const m = cl.filter(c => r.cnpjs.includes(soDig(c.cnpj))); return m.length ? " Já no app: " + m.map(c => esc(c.nome) + " (" + esc(c.cidade || "") + ")").join(", ") + "." : ""; })()}</p>` : ""}
       <p class="pequeno">Costuma sair: ${r.dias_sugeridos.length ? r.dias_sugeridos.map(d => DIAS_SEM[d]).join(", ") : "sem dia fixo"} (só sugestão; o dia de cada carga é livre).${r.obs ? " · " + esc(r.obs) : ""}</p>
       <p class="pequeno">Pode dividir carga com (pela distância entre as cidades): ${viz.length ? viz.map(v => `<b>${esc(v.o.nome)}</b> ~${num(v.km, 0)} km`).join(", ") : "nenhuma rota a menos de " + VIZINHA_KM + " km"}.${semCoord.length ? ` <span class="alerta">Sem coordenada (fora da conta): ${semCoord.map(esc).join(", ")}.</span>` : ""}</p>
