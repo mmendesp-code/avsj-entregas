@@ -815,7 +815,7 @@ async function importarNotas(notas, ja) {
 async function telaMontar() {
   const st = telaMontar.f || (telaMontar.f = { de: "", ate: "", cidade: "", empresa: "", rota: "", marcadas: new Set(), viagem: proximoDiaUtil(hoje()) });
   const [{ data }, { data: abertas }, { data: pess }, { data: rotasL }, coord] = await Promise.all([
-    sb.from("entregas").select("id,empresa_id,nota_k2,valor,volumes,peso_calc_kg,itens_sem_peso,emissao,placa_nota,pendencia,saida_prevista,veiculo_previsto,cliente_id,clientes(nome,cidade,uf,bairro),empresas(codigo,nome,sigla)").is("carga_id", null).eq("status", "pendente").order("emissao").limit(2000),
+    sb.from("entregas").select("id,empresa_id,nota_k2,valor,volumes,peso_calc_kg,itens_sem_peso,emissao,placa_nota,pendencia,saida_prevista,veiculo_previsto,cliente_id,clientes(nome,cidade,uf,bairro,cnpj),empresas(codigo,nome,sigla)").is("carga_id", null).eq("status", "pendente").order("emissao").limit(2000),
     sb.from("cargas").select("id,data,placa,motorista_id,regiao,rota_id,entregas(id,cliente_id,nota_k2,status,peso_calc_kg,clientes(nome,cidade))").gte("data", addDias(hoje(), -3)).order("data").order("id"),
     sb.from("pessoas").select("id,nome"), sb.from("rotas").select("*").eq("ativo", true).order("nome"), mapaCoord()]);
   const rota = (rotasL || []).find(r => String(r.id) === String(st.rota)) || null;
@@ -825,7 +825,7 @@ async function telaMontar() {
   const pesoCarga = c => (c.entregas || []).reduce((t, e) => t + Number(e.peso_calc_kg || 0), 0);
   const todas = data || [];
   const cidades = [...new Set(todas.map(e => e.clientes?.cidade).filter(Boolean))].sort();
-  const vis = todas.filter(e => (!st.de || (e.emissao || "") >= st.de) && (!st.ate || (e.emissao || "") <= st.ate) && (!st.cidade || e.clientes?.cidade === st.cidade) && (!st.empresa || String(e.empresa_id) === st.empresa) && (!rota || naRota(rota, e.clientes)))
+  const vis = todas.filter(e => (!st.de || (e.emissao || "") >= st.de) && (!st.ate || (e.emissao || "") <= st.ate) && (!st.cidade || e.clientes?.cidade === st.cidade) && (!st.empresa || String(e.empresa_id) === st.empresa) && (!rota || naRota(rota, e.clientes, rotasL)))
     .sort(rota ? (a, b) => compararRota(rota)(a.clientes, b.clientes) || (a.emissao || "").localeCompare(b.emissao || "")
       : (a, b) => ((a.clientes?.cidade || "") + (a.clientes?.nome || "") + (a.emissao || "")).localeCompare((b.clientes?.cidade || "") + (b.clientes?.nome || "") + (b.emissao || "")));
   // equilíbrio: cargas de hoje em diante, por dia
@@ -948,7 +948,12 @@ function chaveRota(rota, cli) {
   const cid = semAcentoUp(cli?.cidade), ic = rota ? rota.cidades.indexOf(cid) : -1, bs = (rota?.bairros || {})[cid] || [], b = semAcentoUp(cli?.bairro);
   let ib = bs.findIndex(x => x === b); if (ib < 0 && b) ib = bs.findIndex(x => b.includes(x) || x.includes(b));
   return [ic < 0 ? 999 : ic, ib < 0 ? 999 : ib, b, semAcentoUp(cli?.nome)]; }
-function naRota(rota, cli) { return rota.cidades.includes(semAcentoUp(cli?.cidade)) || (rota.ufs || []).includes((cli?.uf || "").toUpperCase()); }
+const soDig = v => (v || "").replace(/\D/g, "");
+// rota por cliente (Redes, lista de CNPJs) tem prioridade: cliente de rede não cai na rota da cidade
+function naRota(rota, cli, todas) { const cn = soDig(cli?.cnpj);
+  if ((rota.cnpjs || []).length) return !!cn && rota.cnpjs.includes(cn);
+  if (cn && (todas || []).some(o => o.ativo && o.id !== rota.id && (o.cnpjs || []).includes(cn))) return false;
+  return rota.cidades.includes(semAcentoUp(cli?.cidade)) || (rota.ufs || []).includes((cli?.uf || "").toUpperCase()); }
 function compararRota(rota) { return (a, b) => { const x = chaveRota(rota, a), y = chaveRota(rota, b);
   for (let i = 0; i < 4; i++) { if (x[i] < y[i]) return -1; if (x[i] > y[i]) return 1; } return 0; }; }
 
@@ -956,12 +961,12 @@ async function telaRotas() {
   const st = telaRotas.f || (telaRotas.f = { aberta: null });
   const [{ data: rotas }, coord, { data: clis }, { data: devs }] = await Promise.all([
     sb.from("rotas").select("*").order("nome"), mapaCoord(),
-    sb.from("clientes").select("id,nome,cidade,uf,bairro,entregar_primeiro,entregar_primeiro_motivo,entregar_primeiro_obs").order("nome"),
+    sb.from("clientes").select("id,nome,cidade,uf,bairro,cnpj,entregar_primeiro,entregar_primeiro_motivo,entregar_primeiro_obs").order("nome"),
     sb.from("entregas").select("cliente_id,status,marcado_em,motivos(codigo)").in("status", ["nao_entregue", "parcial", "retornar"]).gte("marcado_em", addDias(hoje(), -90)).limit(3000)]);
   const rs = rotas || [], cl = clis || [];
   const cidadeRotas = new Map(); rs.filter(r => r.ativo).forEach(r => r.cidades.forEach(c => cidadeRotas.set(c, [...(cidadeRotas.get(c) || []), r.nome])));
   const cidadesCli = [...new Set(cl.map(c => semAcentoUp(c.cidade)).filter(Boolean))].sort();
-  const semRota = [...new Set(cl.filter(c => c.cidade && !rs.some(r => r.ativo && naRota(r, c))).map(c => semAcentoUp(c.cidade)))].sort();
+  const semRota = [...new Set(cl.filter(c => c.cidade && !rs.some(r => r.ativo && naRota(r, c, rs))).map(c => semAcentoUp(c.cidade)))].sort();
   const emDuas = [...cidadeRotas].filter(([, n]) => n.length > 1);
   const todasCid = [...new Set([...coord.keys(), ...cidadesCli, ...rs.flatMap(r => r.cidades)])].sort();
   const bairrosDe = cid => [...new Set(cl.filter(c => semAcentoUp(c.cidade) === cid).map(c => semAcentoUp(c.bairro)).filter(Boolean))].sort();
@@ -974,6 +979,7 @@ async function telaRotas() {
       <h2 style="margin:0">${esc(r.nome)} ${r.a_confirmar ? '<span class="selo semplaca">a confirmar</span>' : ""}${r.ativo ? "" : ' <span class="selo">desativada</span>'}</h2>
       <button class="bt sec mini" style="flex:0 0 auto;width:auto" data-abrir="${r.id}">${aberta ? "Fechar" : "Editar"}</button></div>
       <p><b>Ordem:</b> ${r.cidades.map((c, i) => `${i + 1}. ${esc(c)}${(r.bairros?.[c] || []).length ? ` <span class="pequeno">(${r.bairros[c].length} bairros na ordem)</span>` : ""}`).join(" → ") || "<i>sem cidades</i>"}${(r.ufs || []).length ? ` <span class="pequeno">+ qualquer outra cidade de ${r.ufs.map(esc).join(", ")} (no fim)</span>` : ""}</p>
+      ${(r.cnpjs || []).length ? `<p class="pequeno">Rota por cliente: <b>${r.cnpjs.length} lojas</b> (CNPJ). Essas notas saem desta rota e não da rota da cidade.${(() => { const m = cl.filter(c => r.cnpjs.includes(soDig(c.cnpj))); return m.length ? " Já no app: " + m.map(c => esc(c.nome) + " (" + esc(c.cidade || "") + ")").join(", ") + "." : ""; })()}</p>` : ""}
       <p class="pequeno">Costuma sair: ${r.dias_sugeridos.length ? r.dias_sugeridos.map(d => DIAS_SEM[d]).join(", ") : "sem dia fixo"} (só sugestão; o dia de cada carga é livre).${r.obs ? " · " + esc(r.obs) : ""}</p>
       <p class="pequeno">Pode dividir carga com (pela distância entre as cidades): ${viz.length ? viz.map(v => `<b>${esc(v.o.nome)}</b> ~${num(v.km, 0)} km`).join(", ") : "nenhuma rota a menos de " + VIZINHA_KM + " km"}.${semCoord.length ? ` <span class="alerta">Sem coordenada (fora da conta): ${semCoord.map(esc).join(", ")}.</span>` : ""}</p>
       ${aberta ? `<div class="sem-impr" style="border-top:1px solid #ddd;padding-top:.6em">
@@ -986,6 +992,8 @@ async function telaRotas() {
           <div class="fila" style="gap:.3em;margin-top:.2em"><input data-bnovo="${esc(c)}" list="ro-b-${i}" placeholder="bairro" style="max-width:14em"><datalist id="ro-b-${i}">${bairrosDe(c).filter(b => !(r.bairros?.[c] || []).includes(b)).map(b => `<option value="${esc(b)}">`).join("")}</datalist><button class="bt sec mini" style="flex:0 0 auto;width:auto" data-badd="${esc(c)}">+ bairro</button></div></td>
           <td style="white-space:nowrap"><button class="bt sec mini" data-cmov="${i}" data-dir="-1" ${i === 0 ? "disabled" : ""} aria-label="Subir">↑</button> <button class="bt sec mini" data-cmov="${i}" data-dir="1" ${i === r.cidades.length - 1 ? "disabled" : ""} aria-label="Descer">↓</button> <button class="bt sec mini" data-ctira="${i}" aria-label="Tirar ${esc(c)}">✕</button></td></tr>`).join("")}</tbody></table></div>
         <div class="fila" style="flex-wrap:wrap;align-items:flex-end;margin-top:.4em"><div style="flex:1 1 14em"><label for="ro-cid">Acrescentar cidade no fim</label><input id="ro-cid" list="ro-cids" placeholder="ex.: TREMEMBE"><datalist id="ro-cids">${todasCid.filter(c => !r.cidades.includes(c)).map(c => `<option value="${esc(c)}">`).join("")}</datalist></div><div><button class="bt sec" id="ro-cadd">Acrescentar</button></div></div>
+        <h3>Lojas da rota por cliente (CNPJ)</h3><p class="pequeno">Use só para rota de redes. ${(r.cnpjs || []).map(c => `<span style="white-space:nowrap">${esc(c)}${(() => { const m = cl.find(x => soDig(x.cnpj) === c); return m ? " " + esc(m.nome) : ""; })()} <button class="link" data-cntira="${esc(c)}" aria-label="Tirar CNPJ">✕</button></span>`).join(" · ") || "nenhuma"}</p>
+        <div class="fila" style="gap:.3em"><input id="ro-cnpj" placeholder="CNPJ da loja" style="max-width:16em"><button class="bt sec mini" style="flex:0 0 auto;width:auto" id="ro-cnadd">+ loja</button></div>
         <div class="fila" style="flex-wrap:wrap;gap:1em;margin-top:.6em"><label class="pequeno"><input type="checkbox" style="width:auto;display:inline" id="ro-conf" ${r.a_confirmar ? "" : "checked"}> rota conferida (tira o "a confirmar")</label>
           <label class="pequeno"><input type="checkbox" style="width:auto;display:inline" id="ro-ativo" ${r.ativo ? "checked" : ""}> ativa</label></div>
         <p><button class="bt" id="ro-salvar">Salvar nome, observação e dias</button></p></div>` : ""}</div>`; };
@@ -1016,6 +1024,9 @@ async function telaRotas() {
     $("#ro-ativo").addEventListener("change", e => gravar({ ativo: e.target.checked }, e.target.checked ? "Rota ativa." : "Rota desativada."));
     $("#ro-cadd").addEventListener("click", () => { const c = semAcentoUp($("#ro-cid").value); if (!c) return; if (r.cidades.includes(c)) { toast("Essa cidade já está na rota."); return; }
       if (!coord.has(c)) toast("Cidade sem coordenada: entra na rota, mas fica fora da conta de rotas vizinhas.", 5000); gravar({ cidades: [...r.cidades, c] }); });
+    $("#ro-cnadd").addEventListener("click", () => { const c = soDig($("#ro-cnpj").value); if (c.length !== 14) { toast("Digite o CNPJ completo (14 números)."); return; }
+      if ((r.cnpjs || []).includes(c)) { toast("Essa loja já está na rota."); return; } gravar({ cnpjs: [...(r.cnpjs || []), c] }, "Loja acrescentada."); });
+    tela.querySelectorAll("[data-cntira]").forEach(b => b.addEventListener("click", () => gravar({ cnpjs: r.cnpjs.filter(x => x !== b.dataset.cntira) }, "Loja tirada.")));
     tela.querySelectorAll("[data-cmov]").forEach(b => b.addEventListener("click", () => { const i = Number(b.dataset.cmov), j = i + Number(b.dataset.dir), l = [...r.cidades]; [l[i], l[j]] = [l[j], l[i]]; gravar({ cidades: l }); }));
     tela.querySelectorAll("[data-ctira]").forEach(b => b.addEventListener("click", () => { const i = Number(b.dataset.ctira); if (!confirm(`Tirar ${r.cidades[i]} desta rota?`)) return;
       const bs = { ...(r.bairros || {}) }; delete bs[r.cidades[i]]; gravar({ cidades: r.cidades.filter((_, k) => k !== i), bairros: bs }); }));
