@@ -1618,14 +1618,16 @@ function pintarPesagem() {
     ${p.obs ? `<div class="obs"><b>Observação do pedido:</b> ${esc(p.obs)}</div>` : ""}
     ${p.itens.map((i, x) => { const r = i.ok ? null : PZ.rasc[chavePz(p, i)]; const peso = r?.p ?? kgP(i.peso ?? i.qtd).replace(/\./g, ""), comp = r?.c ?? (i.peso != null ? i.complemento : i.obs) ?? "";
       return `<section class="item ${i.ok ? "ok" : ""}" data-x="${x}"><h3><span>${esc(i.codigo)}</span>${esc(i.descricao)}</h3>${i.mudou ? `<p class="alerta"><b>A quantidade deste item mudou no Velis. Pese de novo.</b></p>` : ""}${i.obs ? `<p>Observação do item: ${esc(i.obs)}</p>` : ""}${i.obs_produto ? `<p>Observação do produto: ${esc(i.obs_produto)}</p>` : ""}
-      <div class="cam"><label>Complemento<input data-c maxlength="80" value="${esc(comp)}" placeholder="Ex.: 2 CX" ${trava || i.ok ? "disabled" : ""}></label><label>Peso (kg)<input class="peso" data-p inputmode="decimal" autocomplete="off" value="${esc(peso)}" ${trava || i.ok ? "disabled" : ""}></label></div><p class="dif"></p>${trava ? "" : `<button class="bt sec" data-ok="${i.ok ? 0 : 1}">${i.ok ? "Peso confirmado. Corrigir" : "Confirmar peso"}</button>`}</section>`; }).join("")}
+      <div class="cam"><label>Complemento<input data-c maxlength="80" value="${esc(comp)}" placeholder="Ex.: 2 CX" ${trava || i.ok ? "disabled" : ""}></label><label>Peso (kg)<input class="peso" data-p inputmode="decimal" enterkeyhint="done" autocomplete="off" value="${esc(peso)}" ${trava || i.ok ? "disabled" : ""}></label></div><p class="dif"></p>${trava ? "" : `<button class="bt sec" data-ok="${i.ok ? 0 : 1}">${i.ok ? "Peso confirmado. Corrigir" : "Confirmar peso"}</button>`}</section>`; }).join("")}
     ${p.outros ? `<p class="sub">Mais ${plural(p.outros, "item", "itens")} sem pesagem neste pedido.</p>` : ""}
     <div class="pe"><button class="bt sec" data-volta>Voltar</button>${s === "conferir" ? `<button class="bt" data-lib>Já conferi, pode pesar</button>` : s === "pesado" ? `<button class="bt" data-reabre>Reabrir para corrigir</button>` : s === "mudou" ? `<button class="bt" data-reabre>Pesar de novo</button>` : `<button class="bt" data-fim ${p.itens.every(i => i.ok) ? "" : "disabled"}>Concluir pesagem</button>`}</div></div>`;
   const cx = tela.firstElementChild;
   p.itens.forEach((_, x) => difPz(p, x));
   cx.addEventListener("input", e => { const sec = e.target.closest(".item"); if (!sec) return; const i = p.itens[+sec.dataset.x];
     PZ.rasc[chavePz(p, i)] = { c: sec.querySelector("[data-c]").value, p: sec.querySelector("[data-p]").value }; salvarRasc(); difPz(p, +sec.dataset.x); });
-  cx.addEventListener("click", async e => { const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
+  cx.addEventListener("keydown", e => { if (e.key !== "Enter" || !e.target.matches(".item input")) return; e.preventDefault(); // Enter confirma e vai para o próximo item
+    PZ.enter = true; e.target.closest(".item").querySelector("[data-ok]")?.click(); });
+  cx.addEventListener("click", async e => { const b = e.target.closest("button"); if (!b) return; const d = b.dataset, porEnter = PZ.enter; PZ.enter = false;
     if ("volta" in d) { PZ.aberto = null; pintarPesagem(); scrollTo(0, 0); atualizarPz(); return; }
     let r, x = null; const fim = "fim" in d;
     if ("ok" in d) { x = +b.closest(".item").dataset.x; const i = p.itens[x], sec = b.closest(".item"); if (!difPz(p, x)) { sec.querySelector("[data-p]").focus(); return; }
@@ -1639,13 +1641,14 @@ function pintarPesagem() {
     if (r && x != null && pedPz()?.itens[x]?.chave === p.itens[x].chave && pedPz()?.itens[x]?.qtd === p.itens[x].qtd) { b.disabled = false; return; } // erro: mantém o que foi digitado
     if (fim && !r) { PZ.aberto = null; toast("Pesagem concluída."); scrollTo(0, 0); }
     pintarPesagem();
-    if (d.ok === "0" && !r) $(`.item[data-x="${x}"] [data-p]`)?.select(); });
+    if (d.ok === "0" && !r) $(`.item[data-x="${x}"] [data-p]`)?.select();
+    else if (porEnter && !r) ($(".item:not(.ok) [data-p]") || $("[data-fim]"))?.focus(); });
 }
 async function chamarPz(fn, args) { try { const { error } = await comPrazo(sb.rpc(fn, args), 15000); return error || null; } catch (e) { return e; } }
 function difPz(p, x) {
-  const s = $(`.item[data-x="${x}"]`), ped = Number(p.itens[x].qtd), v = lerPeso(s.querySelector("[data-p]").value), d = (v / ped - 1) * 100, q = s.querySelector(".dif"), ok = v > 0 && v <= 5000, al = !ok || Math.abs(d) > 20;
-  q.className = "dif" + (al ? " al" : "");
-  q.textContent = !ok ? "Digite o peso da balança." : Math.abs(d) < .05 ? `Pedido: ${kgP(ped)} kg` : `Pedido: ${kgP(ped)} kg. Diferença de ${d > 0 ? "+" : ""}${num(d, 1)}%${al ? ". Confira a balança e o complemento." : ""}`;
+  const s = $(`.item[data-x="${x}"]`), ped = Number(p.itens[x].qtd), v = lerPeso(s.querySelector("[data-p]").value), d = (v / ped - 1) * 100, q = s.querySelector(".dif"), ok = v > 0 && v <= 5000; // sem limite de diferença: o peso varia muito (Marcelo, 29/12)
+  q.className = "dif" + (ok ? "" : " al");
+  q.textContent = !ok ? "Digite o peso da balança." : Math.abs(d) < .05 ? `Pedido: ${kgP(ped)} kg` : `Pedido: ${kgP(ped)} kg. Diferença de ${d > 0 ? "+" : ""}${kgP(Math.round((v - ped) * 1000) / 1000)} kg (${d > 0 ? "+" : ""}${num(d, 1)}%)`;
   return ok;
 }
 
