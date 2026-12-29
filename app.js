@@ -1400,15 +1400,19 @@ async function telaCargasTeste() {
   }
   // Santa Massa: pedidos a faturar lidos do portal, caixas de peso fixo. Só logística: não entra em valor nem em nota.
   const { data: smPeds } = st.sm ? await sb.from("pedidos_sm").select("*").is("saiu_em", null).or(`liberado.eq.true,previsto.lte.${hoje()}`) : { data: [] };
+  const { data: smNotas } = st.sm ? await sb.from("notas_sm").select("*").is("saiu_em", null).gte("emissao", addDias(hoje(), -4)).order("emissao", { ascending: false }).limit(1000) : { data: [] };
+  const smDia = smNotas?.[0]?.emissao, smLista = (smNotas || []).filter(n => n.emissao === smDia); // só o último dia lido
+  const { data: smApp } = smLista.length ? await sb.from("entregas").select("nota_k2").eq("empresa_id", 2).gte("emissao", addDias(smDia, -1)).limit(2000) : { data: [] };
+  const noApp = new Set((smApp || []).map(e => String(e.nota_k2 || "").replace(/^0+/, ""))), smFora = smLista.filter(n => noApp.has(n.nota)).length; // XML já importado: segue por Montar carga
   const { data: smSinc } = await sb.from("sincronizacoes").select("ultima_ok").eq("nome", "pedidos_sm").maybeSingle();
-  for (const p of smPeds || []) {
+  for (const p of [...(smPeds || []), ...smLista.filter(n => !noApp.has(n.nota))]) {
     const cid = semAcentoUp(p.cidade), k = "sm|" + semAcentoUp(p.cliente) + "|" + cid;
     if (!porCli.has(k)) porCli.set(k, { chave: k, sm: true, nome: p.cliente, cidade: cid, uf: p.uf, peds: [], kg: 0, kgVar: 0, cx: 0, sem: 0, semLista: [], valor: 0 });
-    const c = porCli.get(k); c.peds.push({ id: p.pedido });
-    for (const i of p.itens || []) { c.cx += Number(i.cx || 0); if (i.kg == null) { c.sem++; c.semLista.push({ codigo: i.codigo, descricao: i.nome, unidade: "CX" }); } else c.kg += Number(i.kg); }
+    const c = porCli.get(k); c.peds.push({ id: p.nota ? "NF " + p.nota : p.pedido, nota: !!p.nota });
+    for (const i of p.itens || []) { c.cx += Number(i.cx || 0); const kb = brutoSm(i); if (kb == null) { c.sem++; c.semLista.push({ codigo: i.codigo, descricao: i.nome, unidade: "CX" }); } else c.kg += kb; }
   }
   const kgSM = l => l.filter(x => x.sm).reduce((t, x) => t + x.kg, 0), cxSM = l => l.filter(x => x.sm).reduce((t, x) => t + x.cx, 0);
-  const smTxt = !st.sm ? "A Santa Massa <b>não</b> está somada: o peso dela entra a mais no caminhão." : !smSinc?.ultima_ok ? "A Santa Massa ainda <b>não</b> foi lida do portal: o peso dela entra a mais no caminhão." : `A Santa Massa está somada pelos pedidos a faturar. ${smLido(smSinc.ultima_ok)}`;
+  const smTxt = !st.sm ? "A Santa Massa <b>não</b> está somada: o peso dela entra a mais no caminhão." : !smSinc?.ultima_ok ? "A Santa Massa ainda <b>não</b> foi lida do portal: o peso dela entra a mais no caminhão." : `A Santa Massa está somada pelo peso bruto da caixa: pedidos a faturar${smDia ? ` e notas de ${dataBR(smDia)}` : ""}${smFora ? ` (${smFora} já importadas no app ficam de fora daqui)` : ""}. ${smLido(smSinc.ultima_ok)}`;
   const clientes = [...porCli.values()];
   let cargas = sugerirCargas(clientes, regioes, Number(st.ref) || 1800);
   // ajustes feitos na tela (mover cliente de carga): só nesta tela, não grava nada
@@ -1458,7 +1462,7 @@ async function telaCargasTeste() {
       <p class="pequeno">Referência = um Bongo (1.790 kg pela lista da frota); serve para dividir as regiões. Cada carga mostra também o menor veículo cadastrado que comporta o peso. Paraibuna está com Ubatuba; para mandar com São José, use "Mover para" ou mude em Regiões por cidade. ${sinc ? `Última leitura: ${sinc.ultima_ok ? new Date(sinc.ultima_ok).toLocaleString("pt-BR") : "nunca"} · ${esc(sinc.resultado || "")}` : "Pedidos ainda não lidos."}</p>
       <label class="pequeno" style="display:block;margin-top:.4em"><input type="checkbox" style="width:auto;display:inline;margin-right:.4em" id="ct-ag" ${st.aguard ? "checked" : ""}> incluir pedidos ainda não faturados</label> &nbsp;
       <label class="pequeno" style="display:block;margin-top:.4em"><input type="checkbox" style="width:auto;display:inline;margin-right:.4em" id="ct-fat" ${st.fat ? "checked" : ""}> incluir os que já têm nota no app (para comparar)</label>
-      <label class="pequeno" style="display:block;margin-top:.4em"><input type="checkbox" style="width:auto;display:inline;margin-right:.4em" id="ct-sm" ${st.sm ? "checked" : ""}> somar a Santa Massa (pedidos a faturar do portal)</label></div>
+      <label class="pequeno" style="display:block;margin-top:.4em"><input type="checkbox" style="width:auto;display:inline;margin-right:.4em" id="ct-sm" ${st.sm ? "checked" : ""}> somar a Santa Massa (pedidos a faturar e notas do dia, lidos do portal)</label></div>
     <p><b>${lp.length} pedidos</b> no período: ${cont.sem_nota} faturados com a nota ainda não importada, ${cont.aguardando} ainda não faturados, ${cont.faturado} com a nota já no app${st.fat ? "" : " (fora da sugestão)"}. Na sugestão: <b>${clientes.length} clientes, ${num(tot, 0)} kg</b>${totVar ? `, dos quais ${num(totVar, 0)} kg de peso variável (±${num(totVar * MARGEM_VAR, 0)} kg)` : ""}${cxSM(clientes) ? `, e ${num(kgSM(clientes), 0)} kg da Santa Massa (${num(cxSM(clientes), 0)} caixas)` : ""}.</p>
     ${(naOficina || []).length ? `<p class="alerta pequeno">Fora da sugestão por estar na oficina: ${naOficina.map(v => `<b>${esc(inic(v.placa))}</b> (${esc(v.placa)}${v.manutencao_obs ? " · " + esc(v.manutencao_obs) : ""})`).join(", ")}.</p>` : ""}
     ${cargas.map(c => { const kv = c.cl.reduce((t, x) => t + x.kgVar, 0), sem = c.cl.reduce((t, x) => t + x.sem, 0);
@@ -1470,7 +1474,7 @@ async function telaCargasTeste() {
       ${c.kg > ref ? `<p class="alerta">Passa de ${num(ref)} kg: mais de um Bongo.</p>` : c.kg > REF_BONGO_ALERTA && ref === REF_BONGO ? `<p class="alerta pequeno">Perto do limite de um Bongo (${num(REF_BONGO_ALERTA)} a ${num(REF_BONGO)} kg).</p>` : ""}
       ${c.aviso ? `<p class="alerta">${esc(c.aviso)}</p>` : ""}
       <div class="scroll"><table><thead><tr><th>Cliente</th><th>Cidade</th><th>Pedidos</th><th>Situação</th><th class="v">Kg</th><th class="sem-impr">Mover para</th></tr></thead><tbody>
-      ${c.cl.sort((a, b) => (a.cidade + a.nome).localeCompare(b.cidade + b.nome)).map(x => `<tr><td>${x.sm ? "<b>SM</b> " : ""}${esc(x.nome || "")}${x.sem ? `<div class="pequeno alerta">sem peso: ${x.semLista.map(i => esc(i.codigo + " " + (i.descricao || "") + " (" + (i.unidade || "?") + ")")).join("; ")}</div>` : ""}</td><td>${esc(x.cidade)}</td><td>${x.peds.map(p => esc(String(p.id))).join(", ")}</td><td>${x.sm ? `Santa Massa a faturar, ${num(x.cx, 0)} cx` : [...new Set(x.peds.map(situ))].map(s => esc(NOME_SIT[s])).join(", ")}</td><td class="v">${num(x.kg, 0)}${x.kgVar ? `<div class="pequeno origem-peso">${num(x.kgVar, 0)} variável</div>` : ""}</td>
+      ${c.cl.sort((a, b) => (a.cidade + a.nome).localeCompare(b.cidade + b.nome)).map(x => `<tr><td>${x.sm ? "<b>SM</b> " : ""}${esc(x.nome || "")}${x.sem ? `<div class="pequeno alerta">sem peso: ${x.semLista.map(i => esc(i.codigo + " " + (i.descricao || "") + " (" + (i.unidade || "?") + ")")).join("; ")}</div>` : ""}</td><td>${esc(x.cidade)}</td><td>${x.peds.map(p => esc(String(p.id))).join(", ")}</td><td>${x.sm ? `Santa Massa ${x.peds.every(p => p.nota) ? "com nota" : x.peds.some(p => p.nota) ? "com nota e a faturar" : "a faturar"}, ${num(x.cx, x.cx % 1 ? 1 : 0)} cx` : [...new Set(x.peds.map(situ))].map(s => esc(NOME_SIT[s])).join(", ")}</td><td class="v">${num(x.kg, 0)}${x.kgVar ? `<div class="pequeno origem-peso">${num(x.kgVar, 0)} variável</div>` : ""}</td>
         <td class="sem-impr"><select data-mov="${esc(x.chave)}" aria-label="Mover ${esc(x.nome || "")}"><option value="">—</option>${cargas.filter(o => o !== c).map(o => `<option value="${esc(o.chave)}">${nomeCarga(o)}</option>`).join("")}</select></td></tr>`).join("")}
       </tbody></table></div></div>`; }).join("") || `<p class="vazio">Nenhum pedido em aberto nesse período.</p>`}
     ${Object.keys(st.mov).length ? `<p class="sem-impr"><button class="bt sec mini" id="ct-desf">Desfazer os ajustes</button></p>` : ""}
@@ -1683,20 +1687,23 @@ const rodapeTv = (lido, tp) => `<footer><span>${new Date().toLocaleTimeString("p
 function rotasSm() {
   const m = new Map();
   for (const p of PZ.sm) { const rota = PZ.rotas.find(o => naRota(o, p, PZ.rotas))?.nome || p.cidade || "Sem cidade";
-    if (!m.has(rota)) m.set(rota, { rota, cli: new Set(), cx: 0, prod: new Map() });
+    if (!m.has(rota)) m.set(rota, { rota, cli: new Set(), cx: 0, cxNota: 0, prod: new Map() });
     const x = m.get(rota); x.cli.add(p.cliente + "|" + p.cidade);
-    for (const i of p.itens || []) { x.cx += Number(i.cx || 0); x.prod.set(i.nome, (x.prod.get(i.nome) || 0) + Number(i.cx || 0)); } }
+    for (const i of p.itens || []) { x.cx += Number(i.cx || 0); if (p.nota) x.cxNota += Number(i.cx || 0); x.prod.set(i.nome, (x.prod.get(i.nome) || 0) + Number(i.cx || 0)); } }
   return [...m.values()].sort((a, b) => a.rota.localeCompare(b.rota));
 }
+// Peso bruto da caixa (o que pesa no caminhão), conferido nos XMLs de 23 e 28/12/2026. O portal só dá a quantidade; o "kg" guardado é o líquido.
+const BRUTO_SM = { T4: 5, P4: 5, T2: 2.866, PP: 2.866, B3: 3.5, DB: 3.94, PU: 0.85, PT: 0.85, PD: 0.85, PL: 0.85, FT: 4.34, FP: 4.34 };
+function brutoSm(i) { return BRUTO_SM[i.codigo] ? Number(i.cx || 0) * BRUTO_SM[i.codigo] : i.kg == null ? null : Number(i.kg); }
 function smLido(em) {
   if (!em) return "Santa Massa ainda não lida";
   const d = new Date(em), txt = `Portal da Santa Massa lido em ${horaBR(em)}`;
   return d.toDateString() === new Date().toDateString() ? txt : `<b class="erro">${txt}. Pedidos novos podem não estar aqui.</b>`;
 }
 function pintarTvSm(t, todas, vis, tp) {
-  const cx = todas.reduce((a, x) => a + x.cx, 0);
-  t.innerHTML = `<div class="tvcab"><h1>Santa Massa: caixas para separar</h1><div><b>${kgP(cx)}</b>caixas</div><div><b>${todas.length}</b>${todas.length === 1 ? "rota" : "rotas"}</div></div>
-  ${vis.map(x => `<div class="lin sm"><span class="n">${kgP(x.cx)} cx</span><span class="cl">${esc(x.rota)}<small>${plural(x.cli.size, "cliente", "clientes")}</small></span><span class="its">${[...x.prod].sort((a, b) => b[1] - a[1]).map(([n, q]) => `<span class="it"><b>${kgP(q)} cx</b><span>${esc(n)}</span></span>`).join("")}</span></div>`).join("")}
+  const cx = todas.reduce((a, x) => a + x.cx, 0), cxN = todas.reduce((a, x) => a + x.cxNota, 0), em = PZ.sm.find(p => p.nota)?.emissao;
+  t.innerHTML = `<div class="tvcab"><h1>Santa Massa: caixas para separar</h1><div><b>${kgP(cx)}</b>caixas</div>${em ? `<div><b>${kgP(cxN)}</b>com nota de ${dataBR(em).slice(0, 5)}</div>` : ""}<div><b>${kgP(cx - cxN)}</b>a faturar</div><div><b>${todas.length}</b>${todas.length === 1 ? "rota" : "rotas"}</div></div>
+  ${vis.map(x => `<div class="lin sm"><span class="n">${kgP(x.cx)} cx</span><span class="cl">${esc(x.rota)}<small>${plural(x.cli.size, "cliente", "clientes")}${x.cxNota && x.cx > x.cxNota ? ` · ${kgP(x.cx - x.cxNota)} cx a faturar` : ""}</small></span><span class="its">${[...x.prod].sort((a, b) => b[1] - a[1]).map(([n, q]) => `<span class="it"><b>${kgP(q)} cx</b><span>${esc(n)}</span></span>`).join("")}</span></div>`).join("")}
   ${rodapeTv(smLido(PZ.smEm), tp)}`;
 }
 
