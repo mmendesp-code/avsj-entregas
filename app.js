@@ -1369,8 +1369,8 @@ async function telaPrevisaoVista(st) {
 }
 
 async function telaCargasTeste() {
-  if (!telaCargasTeste.st) telaCargasTeste.st = { desde: await inicioPelasNotas(), ate: "", ref: 1790, aguard: true, fat: false, mov: {} };
-  const st = telaCargasTeste.st || (telaCargasTeste.st = { desde: inicioPadraoPedidos(), ate: "", ref: 1790, aguard: true, fat: false, mov: {} });
+  if (!telaCargasTeste.st) telaCargasTeste.st = { desde: await inicioPelasNotas(), ate: "", ref: 1790, aguard: true, fat: false, sm: true, mov: {} };
+  const st = telaCargasTeste.st || (telaCargasTeste.st = { desde: inicioPadraoPedidos(), ate: "", ref: 1790, aguard: true, fat: false, sm: true, mov: {} });
   if (st.vista) return telaPrevisaoVista(st);
   tela.innerHTML = `<p class="vazio">Carregando pedidos…</p>`;
   const prevs = await dadosPrevisoes();
@@ -1398,6 +1398,17 @@ async function telaCargasTeste() {
     const c = porCli.get(k), w = pesoPedidoVelis(p.itens, manual, velis);
     c.peds.push(p); c.kg += w.kg; c.kgVar += w.kgVar; c.sem += w.sem; c.semLista.push(...w.semLista); c.valor += Number(p.valor || 0);
   }
+  // Santa Massa: pedidos a faturar lidos do portal, caixas de peso fixo. Só logística: não entra em valor nem em nota.
+  const { data: smPeds } = st.sm ? await sb.from("pedidos_sm").select("*").is("saiu_em", null).eq("liberado", true) : { data: [] };
+  const { data: smSinc } = await sb.from("sincronizacoes").select("ultima_ok").eq("nome", "pedidos_sm").maybeSingle();
+  for (const p of smPeds || []) {
+    const cid = semAcentoUp(p.cidade), k = "sm|" + semAcentoUp(p.cliente) + "|" + cid;
+    if (!porCli.has(k)) porCli.set(k, { chave: k, sm: true, nome: p.cliente, cidade: cid, uf: p.uf, peds: [], kg: 0, kgVar: 0, cx: 0, sem: 0, semLista: [], valor: 0 });
+    const c = porCli.get(k); c.peds.push({ id: p.pedido });
+    for (const i of p.itens || []) { c.cx += Number(i.cx || 0); if (i.kg == null) { c.sem++; c.semLista.push({ codigo: i.codigo, descricao: i.nome, unidade: "CX" }); } else c.kg += Number(i.kg); }
+  }
+  const kgSM = l => l.filter(x => x.sm).reduce((t, x) => t + x.kg, 0), cxSM = l => l.filter(x => x.sm).reduce((t, x) => t + x.cx, 0);
+  const smTxt = !st.sm ? "A Santa Massa <b>não</b> está somada: o peso dela entra a mais no caminhão." : !smSinc?.ultima_ok ? "A Santa Massa ainda <b>não</b> foi lida do portal: o peso dela entra a mais no caminhão." : `A Santa Massa está somada pelos pedidos a faturar. ${smLido(smSinc.ultima_ok)}`;
   const clientes = [...porCli.values()];
   let cargas = sugerirCargas(clientes, regioes, Number(st.ref) || 1800);
   // ajustes feitos na tela (mover cliente de carga): só nesta tela, não grava nada
@@ -1434,8 +1445,8 @@ async function telaCargasTeste() {
   tela.innerHTML = `<div class="fila sem-impr" style="justify-content:flex-end"><button class="bt sec" id="ct-pdf">Gerar PDF</button></div>
     <h1>Cargas pelos pedidos do Velis <span class="selo semplaca">teste</span></h1>
     <p class="so-impr"><b>Pedidos de ${esc(fmtDH(st.desde))} até ${esc(fmtDH(st.ate))}</b> · leitura do Velis em ${esc(leitura)} · referência ${num(ref)} kg por caminhão (um Bongo) · impresso em ${esc(new Date().toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }))}</p>
-    <p class="alerta sem-impr">Teste: só lê os pedidos do Velis. Não cria carga, não mexe nas notas da fila nem no Velis. A Santa Massa <b>não</b> está aqui (o Velis só tem a Avícola): o peso dela entra a mais no caminhão.</p>
-    <p class="alerta so-impr">Teste da sugestão de cargas pelos pedidos do Velis, antes do faturamento. Só leitura: nada foi criado nem alterado. Pesos estimados pelos pedidos. A Santa Massa <b>não</b> está somada (o Velis só tem a Avícola): o peso dela entra a mais no caminhão.</p>
+    <p class="alerta sem-impr">Teste: só lê os pedidos do Velis. Não cria carga, não mexe nas notas da fila nem no Velis. ${smTxt}</p>
+    <p class="alerta so-impr">Teste da sugestão de cargas pelos pedidos do Velis, antes do faturamento. Só leitura: nada foi criado nem alterado. Pesos estimados pelos pedidos. ${smTxt}</p>
     ${htmlPrevisoes(prevs)}
     <h2>Sugestão de cargas por região</h2>
     <div class="cartao sem-impr"><div class="fila" style="flex-wrap:wrap;align-items:flex-end">
@@ -1446,19 +1457,20 @@ async function telaCargasTeste() {
       <div style="flex:0 0 auto"><button class="bt" id="ct-ler">Ler pedidos do Velis agora</button></div></div>
       <p class="pequeno">Referência = um Bongo (1.790 kg pela lista da frota); serve para dividir as regiões. Cada carga mostra também o menor veículo cadastrado que comporta o peso. Paraibuna está com Ubatuba; para mandar com São José, use "Mover para" ou mude em Regiões por cidade. ${sinc ? `Última leitura: ${sinc.ultima_ok ? new Date(sinc.ultima_ok).toLocaleString("pt-BR") : "nunca"} · ${esc(sinc.resultado || "")}` : "Pedidos ainda não lidos."}</p>
       <label class="pequeno" style="display:block;margin-top:.4em"><input type="checkbox" style="width:auto;display:inline;margin-right:.4em" id="ct-ag" ${st.aguard ? "checked" : ""}> incluir pedidos ainda não faturados</label> &nbsp;
-      <label class="pequeno" style="display:block;margin-top:.4em"><input type="checkbox" style="width:auto;display:inline;margin-right:.4em" id="ct-fat" ${st.fat ? "checked" : ""}> incluir os que já têm nota no app (para comparar)</label></div>
-    <p><b>${lp.length} pedidos</b> no período: ${cont.sem_nota} faturados com a nota ainda não importada, ${cont.aguardando} ainda não faturados, ${cont.faturado} com a nota já no app${st.fat ? "" : " (fora da sugestão)"}. Na sugestão: <b>${clientes.length} clientes, ${num(tot, 0)} kg</b>${totVar ? `, dos quais ${num(totVar, 0)} kg de peso variável (±${num(totVar * MARGEM_VAR, 0)} kg)` : ""}.</p>
+      <label class="pequeno" style="display:block;margin-top:.4em"><input type="checkbox" style="width:auto;display:inline;margin-right:.4em" id="ct-fat" ${st.fat ? "checked" : ""}> incluir os que já têm nota no app (para comparar)</label>
+      <label class="pequeno" style="display:block;margin-top:.4em"><input type="checkbox" style="width:auto;display:inline;margin-right:.4em" id="ct-sm" ${st.sm ? "checked" : ""}> somar a Santa Massa (pedidos a faturar do portal)</label></div>
+    <p><b>${lp.length} pedidos</b> no período: ${cont.sem_nota} faturados com a nota ainda não importada, ${cont.aguardando} ainda não faturados, ${cont.faturado} com a nota já no app${st.fat ? "" : " (fora da sugestão)"}. Na sugestão: <b>${clientes.length} clientes, ${num(tot, 0)} kg</b>${totVar ? `, dos quais ${num(totVar, 0)} kg de peso variável (±${num(totVar * MARGEM_VAR, 0)} kg)` : ""}${cxSM(clientes) ? `, e ${num(kgSM(clientes), 0)} kg da Santa Massa (${num(cxSM(clientes), 0)} caixas)` : ""}.</p>
     ${(naOficina || []).length ? `<p class="alerta pequeno">Fora da sugestão por estar na oficina: ${naOficina.map(v => `<b>${esc(inic(v.placa))}</b> (${esc(v.placa)}${v.manutencao_obs ? " · " + esc(v.manutencao_obs) : ""})`).join(", ")}.</p>` : ""}
     ${cargas.map(c => { const kv = c.cl.reduce((t, x) => t + x.kgVar, 0), sem = c.cl.reduce((t, x) => t + x.sem, 0);
       return `<div class="cartao"><h2 style="margin-top:0">${nomeCarga(c)}${c.semRegiao ? ' <span class="selo semplaca">cidade sem região</span>' : ""}</h2>
-      <p><b>${num(c.kg, 0)} kg</b>${kv ? ` · peso variável ${num(kv, 0)} kg (±${num(kv * MARGEM_VAR, 0)} kg)` : ""} · ${c.cl.length} cliente(s), ${c.cl.reduce((t, x) => t + x.peds.length, 0)} pedido(s)${sem ? ` · <span class="selo semplaca">${sem} item(ns) sem peso</span>` : ""}</p>
+      <p><b>${num(c.kg, 0)} kg</b>${kv ? ` · peso variável ${num(kv, 0)} kg (±${num(kv * MARGEM_VAR, 0)} kg)` : ""}${cxSM(c.cl) ? ` · Santa Massa ${num(kgSM(c.cl), 0)} kg (${num(cxSM(c.cl), 0)} cx)` : ""} · ${c.cl.length} cliente(s), ${c.cl.reduce((t, x) => t + x.peds.length, 0)} pedido(s)${sem ? ` · <span class="selo semplaca">${sem} item(ns) sem peso</span>` : ""}</p>
       ${(() => { const cv = cabeEm(c.kg); const nomeV = v => { const d = v.descricao || ""; return /conferir/i.test(d) ? (/^van/i.test(d) ? "uma van" : /^bongo/i.test(d) ? "um Bongo" : "um veículo") : inic(v.placa) + " (" + v.placa + ")"; };
         return cv.length ? `<p class="pequeno">Menor veículo cadastrado que comporta: <b>${[...new Set(cv.map(nomeV))].map(esc).join(" ou ")}</b> (${num(Number(cv[0].capacidade_kg))} kg)${c.kg > Number(cv[0].capacidade_kg) * 0.9 ? " — perto do limite" : ""}.</p>` : `<p class="alerta">Nenhum veículo cadastrado comporta ${num(c.kg, 0)} kg.</p>`; })()}
-      ${barraOcupacao(c.kg, ref)}<p class="pequeno sem-impr">Barra contra a referência de ${num(ref)} kg (um Bongo). + Santa Massa, se for no mesmo caminhão.</p>
+      ${barraOcupacao(c.kg, ref)}<p class="pequeno sem-impr">Barra contra a referência de ${num(ref)} kg (um Bongo).${st.sm ? "" : " + Santa Massa, se for no mesmo caminhão."}</p>
       ${c.kg > ref ? `<p class="alerta">Passa de ${num(ref)} kg: mais de um Bongo.</p>` : c.kg > REF_BONGO_ALERTA && ref === REF_BONGO ? `<p class="alerta pequeno">Perto do limite de um Bongo (${num(REF_BONGO_ALERTA)} a ${num(REF_BONGO)} kg).</p>` : ""}
       ${c.aviso ? `<p class="alerta">${esc(c.aviso)}</p>` : ""}
       <div class="scroll"><table><thead><tr><th>Cliente</th><th>Cidade</th><th>Pedidos</th><th>Situação</th><th class="v">Kg</th><th class="sem-impr">Mover para</th></tr></thead><tbody>
-      ${c.cl.sort((a, b) => (a.cidade + a.nome).localeCompare(b.cidade + b.nome)).map(x => `<tr><td>${esc(x.nome || "")}${x.sem ? `<div class="pequeno alerta">sem peso: ${x.semLista.map(i => esc(i.codigo + " " + (i.descricao || "") + " (" + (i.unidade || "?") + ")")).join("; ")}</div>` : ""}</td><td>${esc(x.cidade)}</td><td>${x.peds.map(p => esc(String(p.id))).join(", ")}</td><td>${[...new Set(x.peds.map(situ))].map(s => esc(NOME_SIT[s])).join(", ")}</td><td class="v">${num(x.kg, 0)}${x.kgVar ? `<div class="pequeno origem-peso">${num(x.kgVar, 0)} variável</div>` : ""}</td>
+      ${c.cl.sort((a, b) => (a.cidade + a.nome).localeCompare(b.cidade + b.nome)).map(x => `<tr><td>${x.sm ? "<b>SM</b> " : ""}${esc(x.nome || "")}${x.sem ? `<div class="pequeno alerta">sem peso: ${x.semLista.map(i => esc(i.codigo + " " + (i.descricao || "") + " (" + (i.unidade || "?") + ")")).join("; ")}</div>` : ""}</td><td>${esc(x.cidade)}</td><td>${x.peds.map(p => esc(String(p.id))).join(", ")}</td><td>${x.sm ? `Santa Massa a faturar, ${num(x.cx, 0)} cx` : [...new Set(x.peds.map(situ))].map(s => esc(NOME_SIT[s])).join(", ")}</td><td class="v">${num(x.kg, 0)}${x.kgVar ? `<div class="pequeno origem-peso">${num(x.kgVar, 0)} variável</div>` : ""}</td>
         <td class="sem-impr"><select data-mov="${esc(x.chave)}" aria-label="Mover ${esc(x.nome || "")}"><option value="">—</option>${cargas.filter(o => o !== c).map(o => `<option value="${esc(o.chave)}">${nomeCarga(o)}</option>`).join("")}</select></td></tr>`).join("")}
       </tbody></table></div></div>`; }).join("") || `<p class="vazio">Nenhum pedido em aberto nesse período.</p>`}
     ${Object.keys(st.mov).length ? `<p class="sem-impr"><button class="bt sec mini" id="ct-desf">Desfazer os ajustes</button></p>` : ""}
@@ -1467,12 +1479,13 @@ async function telaCargasTeste() {
       <p class="sub">Define em que carga cada cidade cai. Máx. caminhões vazio = quantos a referência pedir.</p>
       <div class="fila" style="flex-wrap:wrap;align-items:flex-end"><div style="flex:1 1 12em"><label for="rg-cid">Cidade</label><input id="rg-cid" placeholder="ex.: TAUBATE"></div><div style="flex:1 1 12em"><label for="rg-reg">Região</label><input id="rg-reg" list="rg-lista"><datalist id="rg-lista">${[...new Set((regs || []).map(r => r.regiao))].map(r => `<option value="${esc(r)}">`).join("")}</datalist></div><div style="flex:0 0 8em"><label for="rg-max">Máx. caminhões</label><input id="rg-max" type="number" min="1" step="1"></div><div><button class="bt mini" id="rg-ok">Salvar</button></div></div>
       <div class="scroll"><table><thead><tr><th>Cidade</th><th>Região</th><th class="v">Máx.</th></tr></thead><tbody>${(regs || []).map(r => `<tr><td>${esc(r.cidade)}</td><td>${esc(r.regiao)}</td><td class="v">${r.max_caminhoes ?? ""}</td></tr>`).join("")}</tbody></table></div></details>`;
-  const ler = () => { st.desde = $("#ct-de").value || st.desde; st.ate = $("#ct-ate").value; st.ref = Number($("#ct-ref").value) || 1800; st.aguard = $("#ct-ag").checked; st.fat = $("#ct-fat").checked; };
+  const ler = () => { st.desde = $("#ct-de").value || st.desde; st.ate = $("#ct-ate").value; st.ref = Number($("#ct-ref").value) || 1800; st.aguard = $("#ct-ag").checked; st.fat = $("#ct-fat").checked; st.sm = $("#ct-sm").checked; };
   $("#ct-ok").addEventListener("click", () => { ler(); desenhar(); });
   $("#ct-pdf").addEventListener("click", () => { window.print(); });
   ligarPrevisoes(prevs, st);
   $("#ct-ag").addEventListener("change", () => { ler(); desenhar(); });
   $("#ct-fat").addEventListener("change", () => { ler(); desenhar(); });
+  $("#ct-sm").addEventListener("change", () => { ler(); desenhar(); });
   $("#ct-ler").addEventListener("click", async ev => { ler(); ev.target.disabled = true; ev.target.textContent = "Lendo o Velis…";
     try { const ant = prevs.map(p => p.maisAntigo).filter(Boolean).sort()[0], desde = [st.desde.replace("T", " "), ant ? ant.slice(0, 16).replace("T", " ") : null].filter(Boolean).sort()[0]; // relê também os pedidos das previsões
       const { data, error } = await sb.functions.invoke("pedidos-velis", { body: { desde } });
@@ -1546,7 +1559,7 @@ function formPessoa(p, emps) {
 
 // ---------- Pesagem, TV do pátio e fila do faturamento ----------
 // Só lê o Velis (pela função do servidor) e grava pesos no banco do app. Nada muda no Velis nem no K2.
-const PZ = { ped: [], rotas: [], lidoEm: null, aberto: null, busca: "", rota: "", pag: 0, erro: null, rasc: {}, pediu: 0 };
+const PZ = { sm: [], smEm: null, ped: [], rotas: [], lidoEm: null, aberto: null, busca: "", rota: "", pag: 0, erro: null, rasc: {}, pediu: 0 };
 const PZ_NOME = { aguardando: "Aguardando", pesando: "Pesando", pesado: "Pesado", conferir: "Conferir", mudou: "Pedido mudou" };
 const PZ_ORDEM = { mudou: 0, pesando: 1, aguardando: 2, conferir: 3, pesado: 4 };
 const PZ_ABAS = ["pesagem", "tv", "faturar"];
@@ -1567,7 +1580,7 @@ async function buscarPz() {
   if (r.error) throw r.error;
   if (!PZ.rotas.length) { const { data } = await sb.from("rotas").select("*").eq("ativo", true).order("nome"); PZ.rotas = data || []; }
   if (alvo !== aba) return false; // trocou de aba enquanto carregava
-  PZ.lidoEm = r.data.lido_em; PZ.erro = null;
+  PZ.lidoEm = r.data.lido_em; PZ.erro = null; if (alvo !== "faturar") { PZ.sm = r.data.sm || []; PZ.smEm = r.data.sm_lido_em; }
   PZ.ped = r.data.pedidos.map(p => ({ ...p, numero: p.numero || "V" + p.id, itens: p.itens || [], rota: PZ.rotas.find(o => naRota(o, p, PZ.rotas))?.nome || p.cidade || "Sem rota" }));
   return true;
 }
@@ -1658,11 +1671,33 @@ async function manterTelaLigada() { try { if (!travaTela || travaTela.released) 
 async function telaTv() { await buscarPz(); pintarTv(); pedirLeituraVelis(); manterTelaLigada(); }
 function pintarTv() {
   let t = $("#tv"); if (!t) { tela.innerHTML = `<section id="tv"></section>`; t = $("#tv"); t.addEventListener("click", e => { const d = e.target.dataset; if ("prox" in d) { PZ.pag++; pintarTv(); } else if ("cheia" in d) (document.fullscreenElement ? document.exitFullscreen() : t.requestFullscreen?.())?.catch?.(() => {}); }); }
-  const f = PZ.ped.filter(p => p.situacao !== "pesado").sort(ordenarPz), N = innerWidth < 700 ? 5 : 7, tp = Math.max(1, Math.ceil(f.length / N)); PZ.pag %= tp;
+  const f = PZ.ped.filter(p => p.situacao !== "pesado").sort(ordenarPz), N = innerWidth < 700 ? 5 : 7, pp = Math.max(1, Math.ceil(f.length / N)), sm = rotasSm(), NS = 5, tp = pp + Math.ceil(sm.length / NS); PZ.pag %= tp;
+  if (PZ.pag >= pp) return pintarTvSm(t, sm, sm.slice((PZ.pag - pp) * NS, (PZ.pag - pp) * NS + NS), tp);
   const c = s => PZ.ped.filter(p => s.includes(p.situacao)).length, falta = f.filter(p => p.situacao !== "conferir").reduce((a, p) => a + p.itens.filter(i => !i.ok).reduce((b, i) => b + Number(i.qtd), 0), 0);
   t.innerHTML = `<div class="tvcab"><h1>Pedidos para pesar</h1><div><b>${c(["aguardando", "mudou"])}</b>aguardando</div><div><b>${c(["pesando"])}</b>pesando</div><div><b>${c(["conferir"])}</b>conferir</div><div><b>${c(["pesado"])}</b>pesados</div><div><b>${kgP(Math.round(falta))}</b>kg a pesar</div></div>
   ${f.slice(PZ.pag * N, PZ.pag * N + N).map(p => `<div class="lin ${p.situacao}"><span class="n">${esc(p.numero)}</span><span class="cl">${esc(p.cliente)}<small>${esc(p.rota)}</small></span><span class="its">${p.itens.slice(0, 4).map(i => `<span class="it"><b>${kgP(i.qtd)} kg</b><span>${i.ok ? "✓ " : ""}${esc(i.descricao)}${i.obs ? `, ${esc(i.obs)}` : ""}</span></span>`).join("")}${p.itens.length > 4 ? `<span class="it"><b></b><span>e mais ${p.itens.length - 4}</span></span>` : ""}</span><span class="s">${PZ_NOME[p.situacao]}</span></div>`).join("") || `<p class="nada">${PZ.ped.length ? "Tudo pesado." : "Nenhum pedido para pesar."}</p>`}
-  <footer><span>${new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })} · ${pzLido()}</span><span>Página ${PZ.pag + 1} de ${tp}</span><span><button data-prox>Próxima</button> <button data-cheia>Tela cheia</button></span></footer>`;
+  ${rodapeTv(pzLido(), tp)}`;
+}
+const rodapeTv = (lido, tp) => `<footer><span>${new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })} · ${lido}</span><span>Página ${PZ.pag + 1} de ${tp}</span><span><button data-prox>Próxima</button> <button data-cheia>Tela cheia</button></span></footer>`;
+// Santa Massa: caixas de peso fixo, sem balança. Soma por rota e produto os pedidos a faturar lidos do portal.
+function rotasSm() {
+  const m = new Map();
+  for (const p of PZ.sm) { const rota = PZ.rotas.find(o => naRota(o, p, PZ.rotas))?.nome || p.cidade || "Sem cidade";
+    if (!m.has(rota)) m.set(rota, { rota, cli: new Set(), cx: 0, prod: new Map() });
+    const x = m.get(rota); x.cli.add(p.cliente + "|" + p.cidade);
+    for (const i of p.itens || []) { x.cx += Number(i.cx || 0); x.prod.set(i.nome, (x.prod.get(i.nome) || 0) + Number(i.cx || 0)); } }
+  return [...m.values()].sort((a, b) => a.rota.localeCompare(b.rota));
+}
+function smLido(em) {
+  if (!em) return "Santa Massa ainda não lida";
+  const d = new Date(em), txt = `Portal da Santa Massa lido em ${horaBR(em)}`;
+  return d.toDateString() === new Date().toDateString() ? txt : `<b class="erro">${txt}. Pedidos novos podem não estar aqui.</b>`;
+}
+function pintarTvSm(t, todas, vis, tp) {
+  const cx = todas.reduce((a, x) => a + x.cx, 0);
+  t.innerHTML = `<div class="tvcab"><h1>Santa Massa: caixas para separar</h1><div><b>${kgP(cx)}</b>caixas</div><div><b>${todas.length}</b>${todas.length === 1 ? "rota" : "rotas"}</div></div>
+  ${vis.map(x => `<div class="lin sm"><span class="n">${kgP(x.cx)} cx</span><span class="cl">${esc(x.rota)}<small>${plural(x.cli.size, "cliente", "clientes")}</small></span><span class="its">${[...x.prod].sort((a, b) => b[1] - a[1]).map(([n, q]) => `<span class="it"><b>${kgP(q)} cx</b><span>${esc(n)}</span></span>`).join("")}</span></div>`).join("")}
+  ${rodapeTv(smLido(PZ.smEm), tp)}`;
 }
 
 // Pode faturar (gestão e faturamento)
