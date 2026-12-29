@@ -11,7 +11,7 @@ const hoje = () => { const d = new Date(); return `${d.getFullYear()}-${String(d
 const dataBR = s => s ? s.slice(0, 10).split("-").reverse().join("/") : "";
 const horaBR = s => s ? new Date(s).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
 const NOME_STATUS = { pendente: "Pendente", entregue: "Entregue", nao_entregue: "Não entregue", parcial: "Parcial", retornar: "Retornar", retirado: "Cliente retirou" };
-const NOME_PAPEL = { motorista: "Motorista", vendedor: "Vendedor", gestor: "Gestor", logistica: "Logística" };
+const NOME_PAPEL = { motorista: "Motorista", vendedor: "Vendedor", gestor: "Gestor", logistica: "Logística", operador: "Operador da pesagem", tv: "TV do pátio" };
 const NOME_ACAO = { ligou: "Ligou", visitou: "Visitou", remarcou: "Remarcou", cancelou: "Cancelou", outro: "Outro" };
 
 let eu = null, minhasEmpresas = [], empresas = [], motivos = [], aba = null, canalAvisos = null;
@@ -90,7 +90,7 @@ function telaNovaSenha() {
   });
 }
 
-$("#sair").addEventListener("click", async () => { await sb.auth.signOut(); eu = null; telaLogin(); });
+$("#sair").addEventListener("click", async () => { await sb.auth.signOut(); eu = null; document.body.classList.remove("na-tv"); telaLogin(); });
 
 async function iniciar() {
   let session = null;
@@ -134,17 +134,19 @@ async function iniciar() {
 
 function abasDoPapel() {
   if (eu.papel === "motorista") return [["rota", "Minha rota"]];
+  if (eu.papel === "operador") return [["pesagem", "Pesagem"], ["tv", "TV do pátio"]];
+  if (eu.papel === "tv") return [["tv", "TV do pátio"]];
   if (eu.papel === "vendedor") return [["clientes", "Entregas"], ["avisos", "Avisos"], ["conta", "Minha conta"]];
-  return [["painel", "Painel"], ["importar", "Importar notas"], ["montar", "Montar carga"], ["rotas", "Rotas"], ["romaneio", "Romaneio"], ["pesos", "Veículos e pesos"], ["cargasteste", "Cargas (teste)"], ["avisos", "Avisos"], ["pessoas", "Pessoas"], ["conta", "Minha conta"]];
+  return [["painel", "Painel"], ["importar", "Importar notas"], ["montar", "Montar carga"], ["rotas", "Rotas"], ["romaneio", "Romaneio"], ["pesagem", "Pesagem"], ["tv", "TV do pátio"], ["faturar", "Pode faturar"], ["pesos", "Veículos e pesos"], ["cargasteste", "Cargas (teste)"], ["avisos", "Avisos"], ["pessoas", "Pessoas"], ["conta", "Minha conta"]];
 }
 async function montarAbas() {
   let pend = 0;
-  if (eu.papel !== "motorista") { const { count } = await sb.from("avisos").select("id", { count: "exact", head: true }).eq("pessoa_id", eu.id).neq("situacao", "lido"); pend = count || 0; }
+  if (!["motorista", "operador", "tv"].includes(eu.papel)) { const { count } = await sb.from("avisos").select("id", { count: "exact", head: true }).eq("pessoa_id", eu.id).neq("situacao", "lido"); pend = count || 0; }
   $("#abas").innerHTML = abasDoPapel().map(([k, n]) => `<button data-aba="${k}" class="${k === aba ? "ativo" : ""}">${esc(n)}${k === "avisos" && pend ? `<span class="bolinha">${pend}</span>` : ""}</button>`).join("");
   $("#abas").querySelectorAll("button").forEach(b => b.addEventListener("click", () => { aba = b.dataset.aba; montarAbas(); desenhar(); }));
 }
 function ouvirAvisos() {
-  if (canalAvisos || eu.papel === "motorista") return;
+  if (canalAvisos || ["motorista", "operador", "tv"].includes(eu.papel)) return;
   canalAvisos = sb.channel("avisos-" + eu.id)
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "avisos", filter: `pessoa_id=eq.${eu.id}` }, () => {
       toast("Nova não entrega registrada. Veja em Avisos.", 6000); montarAbas();
@@ -154,7 +156,8 @@ function ouvirAvisos() {
 }
 
 function desenhar() {
-  const f = { rota: telaRota, avisos: telaAvisos, clientes: telaClientesVendedor, painel: telaPainel, romaneio: telaRomaneio, importar: telaImportar, montar: telaMontar, rotas: telaRotas, pesos: telaPesos, cargasteste: telaCargasTeste, pessoas: telaPessoas, conta: telaConta }[aba];
+  const f = { rota: telaRota, avisos: telaAvisos, clientes: telaClientesVendedor, painel: telaPainel, romaneio: telaRomaneio, importar: telaImportar, montar: telaMontar, rotas: telaRotas, pesos: telaPesos, cargasteste: telaCargasTeste, pessoas: telaPessoas, conta: telaConta, pesagem: telaPesagem, tv: telaTv, faturar: telaFaturar }[aba];
+  document.body.classList.toggle("na-tv", aba === "tv");
   tela.innerHTML = `<p class="carregando">Carregando…</p>`;
   f().catch(e => { console.error(e); tela.innerHTML = `<p class="erro">Não consegui carregar: ${esc(e.message || e)}</p>`; });
 }
@@ -1539,6 +1542,152 @@ function formPessoa(p, emps) {
     if (marc.length) { const r2 = await sb.from("pessoa_empresas").insert(marc.map(m => ({ pessoa_id: id, empresa_id: m }))); if (r2.error) { $("#fp-msg").textContent = r2.error.message; return; } }
     fecharModal(); toast("Salvo."); desenhar();
   });
+}
+
+// ---------- Pesagem, TV do pátio e fila do faturamento ----------
+// Só lê o Velis (pela função do servidor) e grava pesos no banco do app. Nada muda no Velis nem no K2.
+const PZ = { ped: [], rotas: [], lidoEm: null, aberto: null, busca: "", rota: "", pag: 0, erro: null, rasc: {}, pediu: 0 };
+const PZ_NOME = { aguardando: "Aguardando", pesando: "Pesando", pesado: "Pesado", conferir: "Conferir", mudou: "Pedido mudou" };
+const PZ_ORDEM = { mudou: 0, pesando: 1, aguardando: 2, conferir: 3, pesado: 4 };
+const PZ_ABAS = ["pesagem", "tv", "faturar"];
+const kgP = v => Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
+const lerPeso = s => { s = String(s).trim(); return !s ? NaN : s.includes(",") ? Number(s.replace(/\./g, "").replace(",", ".")) : Number(s); };
+const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+const semApi = async e => { let m = e?.message || String(e); try { m = (await e.context.json()).erro || m; } catch {} return m; };
+const PZ_RASC = () => "pesagem_rasc_v1:" + eu.id;
+function salvarRasc() { try { localStorage.setItem(PZ_RASC(), JSON.stringify(PZ.rasc)); } catch {} }
+async function pedirLeituraVelis() { // o servidor decide se já passou tempo bastante desde a última leitura
+  if (Date.now() - PZ.pediu < 60000 || !navigator.onLine) return;
+  PZ.pediu = Date.now();
+  try { const { data, error } = await sb.functions.invoke("pedidos-velis", { body: { auto: true } });
+    if (error) console.warn(await semApi(error)); else if (!data?.recente) await atualizarPz(); } catch (e) { console.warn(e); }
+}
+async function buscarPz() {
+  const alvo = aba, r = await comPrazo(sb.rpc(alvo === "faturar" ? "faturar_lista" : "pesagem_lista"), 15000);
+  if (r.error) throw r.error;
+  if (!PZ.rotas.length) { const { data } = await sb.from("rotas").select("*").eq("ativo", true).order("nome"); PZ.rotas = data || []; }
+  if (alvo !== aba) return false; // trocou de aba enquanto carregava
+  PZ.lidoEm = r.data.lido_em; PZ.erro = null;
+  PZ.ped = r.data.pedidos.map(p => ({ ...p, numero: p.numero || "V" + p.id, itens: p.itens || [], rota: PZ.rotas.find(o => naRota(o, p, PZ.rotas))?.nome || p.cidade || "Sem rota" }));
+  return true;
+}
+async function atualizarPz() { // atualização de fundo: não mexe na tela de quem está digitando
+  if (!PZ_ABAS.includes(aba)) return;
+  try { if (!await buscarPz()) return; } catch (e) { console.warn(e); PZ.erro = e; if (aba === "tv") pintarTv(); else if ($("#pz-lido")) $("#pz-lido").innerHTML = pzLido(); return; }
+  if (!$("#modal").hidden) return;
+  if (aba === "tv") pintarTv(); else if (aba === "faturar") pintarFaturar(); else if (!PZ.aberto) { if ($("#pz-l")) { $("#pz-l").innerHTML = listaPz(); $("#pz-lido").innerHTML = pzLido(); } }
+}
+setInterval(() => { if (eu && PZ_ABAS.includes(aba) && !document.hidden) { atualizarPz(); pedirLeituraVelis(); } }, 20000);
+setInterval(() => { if (eu && aba === "tv" && $("#tv")) { PZ.pag++; pintarTv(); } }, 12000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && eu && PZ_ABAS.includes(aba)) { atualizarPz(); if (aba === "tv") manterTelaLigada(); } });
+function pzLido() {
+  if (PZ.erro) return `<b class="erro">Sem conexão. Mostrando a última lista.</b>`;
+  if (!PZ.lidoEm) return "Pedidos do Velis ainda não lidos hoje. A lista enche em até um minuto.";
+  const min = (Date.now() - new Date(PZ.lidoEm)) / 60000, txt = `Velis lido às ${new Date(PZ.lidoEm).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`;
+  return min > 20 ? `<b class="erro">${txt}. Pedidos novos podem não estar aqui.</b>` : txt;
+}
+const seloPz = p => `<span class="st ${p.situacao}">${PZ_NOME[p.situacao] || p.situacao}</span>`;
+const ordenarPz = (a, b) => PZ_ORDEM[a.situacao] - PZ_ORDEM[b.situacao] || a.rota.localeCompare(b.rota) || a.id - b.id;
+const erroPz = e => toast((e?.code === "P0001" || e?.code === "42501") ? e.message : "Não gravou. Confira a internet e tente de novo.", 6000);
+
+// Pesagem (operador)
+async function telaPesagem() {
+  try { PZ.rasc = JSON.parse(localStorage.getItem(PZ_RASC()) || "{}"); } catch { PZ.rasc = {}; }
+  PZ.aberto = null; await buscarPz(); pintarPesagem(); pedirLeituraVelis();
+}
+function listaPz() {
+  const b = semAcentoUp(PZ.busca), f = PZ.ped.filter(p => (!PZ.rota || p.rota === PZ.rota) && semAcentoUp(p.numero + " " + p.cliente + " " + p.cidade + " " + p.itens.map(i => i.codigo + " " + i.descricao).join(" ")).includes(b)).sort(ordenarPz);
+  return [["mudou", "Pedido mudou depois de pesado"], ["pesando", "Pesando agora"], ["aguardando", "Para pesar"], ["conferir", "Conferir a observação antes"], ["pesado", "Pesados"]].map(([s, t]) => { const l = f.filter(p => p.situacao === s);
+    return l.length ? `<h2>${t} (${l.length})</h2>` + l.map(p => `<button class="ped" data-ab="${p.id}"><span class="n">${esc(p.numero)}</span><span>${esc(p.cliente)}</span>${seloPz(p)}<small>${esc(p.rota)} · ${plural(p.pesaveis, "item", "itens")} · ${kgP(p.itens.reduce((t, i) => t + Number(i.qtd), 0))} kg no pedido${p.obs ? " · com observação" : ""}</small></button>`).join("") : ""; }).join("") || `<p class="vazio">Nenhum pedido${PZ.busca || PZ.rota ? " com esse filtro" : " com item pesável em aberto"}.</p>`;
+}
+const pedPz = () => PZ.ped.find(p => p.id === PZ.aberto);
+const chavePz = (p, i) => `${p.id}|${i.chave}|${i.qtd}`;
+function pintarPesagem() {
+  const p = pedPz();
+  if (PZ.aberto && !p) { PZ.aberto = null; toast("Este pedido saiu da lista: foi faturado ou cancelado.", 6000); }
+  if (!p) {
+    tela.innerHTML = `<div class="pz"><h1>Pedidos com itens pesáveis</h1><p class="sub" id="pz-lido">${pzLido()}</p><div class="busca"><input id="pz-q" type="search" placeholder="Pedido, cliente ou produto" aria-label="Buscar" value="${esc(PZ.busca)}"><select id="pz-ro" aria-label="Rota"><option value="">Todas as rotas</option>${[...new Set(PZ.ped.map(x => x.rota))].sort().map(r => `<option ${r === PZ.rota ? "selected" : ""}>${esc(r)}</option>`).join("")}</select></div><div id="pz-l">${listaPz()}</div></div>`;
+    $("#pz-q").addEventListener("input", e => { PZ.busca = e.target.value; $("#pz-l").innerHTML = listaPz(); });
+    $("#pz-ro").addEventListener("change", e => { PZ.rota = e.target.value; $("#pz-l").innerHTML = listaPz(); });
+    $("#pz-l").addEventListener("click", e => { const b = e.target.closest("[data-ab]"); if (b) { PZ.aberto = Number(b.dataset.ab); pintarPesagem(); scrollTo(0, 0); } });
+    return;
+  }
+  const s = p.situacao, trava = ["conferir", "pesado", "mudou"].includes(s);
+  tela.innerHTML = `<div class="pz"><h1>Pedido ${esc(p.numero)}</h1><p>${esc(p.cliente)}, ${esc(p.cidade)} ${seloPz(p)}</p>
+    ${s === "mudou" ? `<div class="obs"><b>O pedido mudou no Velis depois da pesagem.</b> Toque em "Pesar de novo" e confira os itens sem confirmação.</div>` : ""}
+    ${p.obs ? `<div class="obs"><b>Observação do pedido:</b> ${esc(p.obs)}</div>` : ""}
+    ${p.itens.map((i, x) => { const r = i.ok ? null : PZ.rasc[chavePz(p, i)]; const peso = r?.p ?? kgP(i.peso ?? i.qtd).replace(/\./g, ""), comp = r?.c ?? (i.peso != null ? i.complemento : i.obs) ?? "";
+      return `<section class="item ${i.ok ? "ok" : ""}" data-x="${x}"><h3><span>${esc(i.codigo)}</span>${esc(i.descricao)}</h3>${i.mudou ? `<p class="alerta"><b>A quantidade deste item mudou no Velis. Pese de novo.</b></p>` : ""}${i.obs ? `<p>Observação do item: ${esc(i.obs)}</p>` : ""}${i.obs_produto ? `<p>Observação do produto: ${esc(i.obs_produto)}</p>` : ""}
+      <div class="cam"><label>Complemento<input data-c maxlength="80" value="${esc(comp)}" placeholder="Ex.: 2 CX" ${trava || i.ok ? "disabled" : ""}></label><label>Peso (kg)<input class="peso" data-p inputmode="decimal" autocomplete="off" value="${esc(peso)}" ${trava || i.ok ? "disabled" : ""}></label></div><p class="dif"></p>${trava ? "" : `<button class="bt sec" data-ok="${i.ok ? 0 : 1}">${i.ok ? "Peso confirmado. Corrigir" : "Confirmar peso"}</button>`}</section>`; }).join("")}
+    ${p.outros ? `<p class="sub">Mais ${plural(p.outros, "item", "itens")} sem pesagem neste pedido.</p>` : ""}
+    <div class="pe"><button class="bt sec" data-volta>Voltar</button>${s === "conferir" ? `<button class="bt" data-lib>Já conferi, pode pesar</button>` : s === "pesado" ? `<button class="bt" data-reabre>Reabrir para corrigir</button>` : s === "mudou" ? `<button class="bt" data-reabre>Pesar de novo</button>` : `<button class="bt" data-fim ${p.itens.every(i => i.ok) ? "" : "disabled"}>Concluir pesagem</button>`}</div></div>`;
+  const cx = tela.firstElementChild;
+  p.itens.forEach((_, x) => difPz(p, x));
+  cx.addEventListener("input", e => { const sec = e.target.closest(".item"); if (!sec) return; const i = p.itens[+sec.dataset.x];
+    PZ.rasc[chavePz(p, i)] = { c: sec.querySelector("[data-c]").value, p: sec.querySelector("[data-p]").value }; salvarRasc(); difPz(p, +sec.dataset.x); });
+  cx.addEventListener("click", async e => { const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
+    if ("volta" in d) { PZ.aberto = null; pintarPesagem(); scrollTo(0, 0); atualizarPz(); return; }
+    let r, x = null; const fim = "fim" in d;
+    if ("ok" in d) { x = +b.closest(".item").dataset.x; const i = p.itens[x], sec = b.closest(".item"); if (!difPz(p, x)) { sec.querySelector("[data-p]").focus(); return; }
+      b.disabled = true; r = await chamarPz("pesagem_salvar_item", { p_pedido: p.id, p_chave: i.chave, p_qtd: i.qtd, p_peso: lerPeso(sec.querySelector("[data-p]").value), p_complemento: sec.querySelector("[data-c]").value, p_confirmado: d.ok === "1" });
+      if (!r) { delete PZ.rasc[chavePz(p, i)]; salvarRasc(); } }
+    else if (fim || "lib" in d || "reabre" in d) { b.disabled = true; r = await chamarPz(fim ? "pesagem_concluir" : "lib" in d ? "pesagem_liberar" : "pesagem_reabrir", { p_pedido: p.id }); }
+    else return;
+    if (r) erroPz(r);
+    try { await buscarPz(); } catch (e2) { console.warn(e2); b.disabled = false; return; }
+    if (aba !== "pesagem") return;
+    if (r && x != null && pedPz()?.itens[x]?.chave === p.itens[x].chave && pedPz()?.itens[x]?.qtd === p.itens[x].qtd) { b.disabled = false; return; } // erro: mantém o que foi digitado
+    if (fim && !r) { PZ.aberto = null; toast("Pesagem concluída."); scrollTo(0, 0); }
+    pintarPesagem();
+    if (d.ok === "0" && !r) $(`.item[data-x="${x}"] [data-p]`)?.select(); });
+}
+async function chamarPz(fn, args) { try { const { error } = await comPrazo(sb.rpc(fn, args), 15000); return error || null; } catch (e) { return e; } }
+function difPz(p, x) {
+  const s = $(`.item[data-x="${x}"]`), ped = Number(p.itens[x].qtd), v = lerPeso(s.querySelector("[data-p]").value), d = (v / ped - 1) * 100, q = s.querySelector(".dif"), ok = v > 0 && v <= 5000, al = !ok || Math.abs(d) > 20;
+  q.className = "dif" + (al ? " al" : "");
+  q.textContent = !ok ? "Digite o peso da balança." : Math.abs(d) < .05 ? `Pedido: ${kgP(ped)} kg` : `Pedido: ${kgP(ped)} kg. Diferença de ${d > 0 ? "+" : ""}${num(d, 1)}%${al ? ". Confira a balança e o complemento." : ""}`;
+  return ok;
+}
+
+// TV do pátio (só leitura, sem preço e sem observação)
+let travaTela = null;
+async function manterTelaLigada() { try { if (!travaTela || travaTela.released) travaTela = await navigator.wakeLock?.request("screen"); } catch {} }
+async function telaTv() { await buscarPz(); pintarTv(); pedirLeituraVelis(); manterTelaLigada(); }
+function pintarTv() {
+  let t = $("#tv"); if (!t) { tela.innerHTML = `<section id="tv"></section>`; t = $("#tv"); t.addEventListener("click", e => { const d = e.target.dataset; if ("prox" in d) { PZ.pag++; pintarTv(); } else if ("cheia" in d) (document.fullscreenElement ? document.exitFullscreen() : t.requestFullscreen?.())?.catch?.(() => {}); }); }
+  const f = PZ.ped.filter(p => p.situacao !== "pesado").sort(ordenarPz), N = innerWidth < 700 ? 5 : 7, tp = Math.max(1, Math.ceil(f.length / N)); PZ.pag %= tp;
+  const c = s => PZ.ped.filter(p => s.includes(p.situacao)).length, falta = f.filter(p => p.situacao !== "conferir").reduce((a, p) => a + p.itens.filter(i => !i.ok).reduce((b, i) => b + Number(i.qtd), 0), 0);
+  t.innerHTML = `<div class="tvcab"><h1>Pedidos para pesar</h1><div><b>${c(["aguardando", "mudou"])}</b>aguardando</div><div><b>${c(["pesando"])}</b>pesando</div><div><b>${c(["conferir"])}</b>conferir</div><div><b>${c(["pesado"])}</b>pesados</div><div><b>${kgP(Math.round(falta))}</b>kg a pesar</div></div>
+  ${f.slice(PZ.pag * N, PZ.pag * N + N).map(p => `<div class="lin ${p.situacao}"><span class="n">${esc(p.numero)}</span><span class="cl">${esc(p.cliente)}<small>${esc(p.rota)}</small></span><span class="its">${p.itens.slice(0, 4).map(i => `<span class="it"><b>${kgP(i.qtd)} kg</b><span>${i.ok ? "✓ " : ""}${esc(i.descricao)}${i.obs ? `, ${esc(i.obs)}` : ""}</span></span>`).join("")}${p.itens.length > 4 ? `<span class="it"><b></b><span>e mais ${p.itens.length - 4}</span></span>` : ""}</span><span class="s">${PZ_NOME[p.situacao]}</span></div>`).join("") || `<p class="nada">${PZ.ped.length ? "Tudo pesado." : "Nenhum pedido para pesar."}</p>`}
+  <footer><span>${new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })} · ${pzLido()}</span><span>Página ${PZ.pag + 1} de ${tp}</span><span><button data-prox>Próxima</button> <button data-cheia>Tela cheia</button></span></footer>`;
+}
+
+// Pode faturar (gestão e faturamento)
+async function telaFaturar() { await buscarPz(); await pintarFaturar(); pedirLeituraVelis(); }
+async function pintarFaturar() {
+  const { data: ult } = await sb.from("pesagens").select("pedido_id,nota_k2,faturado_em,pedidos_velis(id_erp,cliente_nome)").not("nota_k2", "is", null).order("faturado_em", { ascending: false }).limit(8);
+  if (aba !== "faturar") return;
+  const de = s => PZ.ped.filter(p => s(p)).sort((a, b) => a.rota.localeCompare(b.rota) || a.id - b.id);
+  const pes = de(p => p.situacao === "pesado"), livre = de(p => p.situacao === "livre"), seg = de(p => p.pesaveis === 0 && p.situacao === "conferir"), falta = de(p => p.pesaveis > 0 && p.situacao !== "pesado");
+  const acoes = p => p.reservado_por && !p.reserva_minha ? `<span class="pequeno">${esc(p.reservado_por)} está faturando</span>` : `<div class="fatb">${p.reserva_minha ? `<button class="bt mini" data-nota="${p.id}">Informar nota</button><button class="bt sec mini" data-solta="${p.id}">Soltar</button>` : `<button class="bt mini" data-pega="${p.id}">Vou faturar</button>`}</div>`;
+  const tab = (l, col, meio, fim) => l.length ? `<div class="scroll"><table><tr><th>Pedido</th><th>${col}</th><th></th></tr>${l.map(p => `<tr><td><b>${esc(p.numero)}</b><br>${esc(p.cliente)}<br><small>${esc(p.rota)}</small></td><td>${meio(p)}</td><td>${fim(p)}</td></tr>`).join("")}</table></div>` : `<p class="vazio">Nenhum agora.</p>`;
+  const obs = p => p.obs ? `<span class="${p.alerta ? "alerta" : ""}">${esc(p.obs)}</span>` : "Sem observação";
+  tela.innerHTML = `<div class="pz fat"><h1>O que já pode ser faturado</h1><p class="sub" id="pz-lido">${pzLido()}</p>
+    <div class="numeros"><div><b>${pes.length}</b><span>pesados</span></div><div><b>${livre.length}</b><span>sem pesagem, livres</span></div><div><b>${falta.length}</b><span>esperando pesagem</span></div><div><b>${seg.length}</b><span>com observação a conferir</span></div></div>
+    <h2>Pesados: digitar o peso e o complemento no K2</h2>${tab(pes, "Peso real", p => p.itens.filter(i => i.pesavel).map(i => `${esc(i.codigo)} ${esc(i.descricao)}: <b>${kgP(i.peso)} kg</b> (pedido ${kgP(i.qtd)}), ${esc(i.complemento || "sem complemento")}`).join("<br>") + (p.outros ? `<br><small>Mais ${plural(p.outros, "item", "itens")} sem pesagem</small>` : "") + (p.obs ? `<br><small>Observação: ${obs(p)}</small>` : ""), acoes)}
+    <h2>Sem pesagem, mas a observação pede conferência</h2>${tab(seg, "Observação", obs, p => `<button class="bt sec mini" data-conf="${p.id}">Já conferi</button>`)}
+    <h2>Sem pesagem, livres</h2>${tab(livre, "Observação", obs, acoes)}
+    ${ult?.length ? `<h2>Últimas notas informadas</h2><div class="scroll"><table><tr><th>Pedido</th><th>Nota</th><th></th></tr>${ult.map(u => `<tr><td><b>${esc(u.pedidos_velis?.id_erp)}</b><br>${esc(u.pedidos_velis?.cliente_nome)}</td><td>${esc(u.nota_k2)}<br><small>${horaBR(u.faturado_em)}</small></td><td><button class="bt sec mini" data-desf="${u.pedido_id}">Desfazer</button></td></tr>`).join("")}</table></div>` : ""}</div>`;
+  tela.firstElementChild.addEventListener("click", async e => { const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
+    if (d.nota) return formNota(PZ.ped.find(p => p.id === Number(d.nota)));
+    const [fn, args] = d.pega ? ["faturar_reservar", { p_pedido: Number(d.pega), p_reservar: true }] : d.solta ? ["faturar_reservar", { p_pedido: Number(d.solta), p_reservar: false }] : d.conf ? ["pesagem_liberar", { p_pedido: Number(d.conf) }] : d.desf ? ["faturar_desfazer_nota", { p_pedido: Number(d.desf) }] : [];
+    if (!fn) return; b.disabled = true; const er = await chamarPz(fn, args); if (er) erroPz(er); await atualizarPz(); b.disabled = false; });
+}
+function formNota(p) {
+  if (!p) return;
+  abrirModal(`<h2>Nota do pedido ${esc(p.numero)}</h2><p>${esc(p.cliente)}</p><form id="f-nota"><label for="nt-n">Número da nota no K2</label><input id="nt-n" inputmode="numeric" autocomplete="off" required><p class="pequeno">O pedido sai da lista. Isso só anota o número aqui: nada é emitido.</p><p class="erro" id="nt-m"></p><div class="fila"><button class="bt sec" type="button" id="nt-c">Cancelar</button><button class="bt">Salvar</button></div></form>`);
+  $("#nt-n").focus(); $("#nt-c").addEventListener("click", fecharModal);
+  $("#f-nota").addEventListener("submit", async e => { e.preventDefault(); const er = await chamarPz("faturar_informar_nota", { p_pedido: p.id, p_nota: $("#nt-n").value }); if (er) { $("#nt-m").textContent = er.message; return; } fecharModal(); toast("Nota anotada."); atualizarPz(); });
 }
 
 // ---------- Minha conta ----------

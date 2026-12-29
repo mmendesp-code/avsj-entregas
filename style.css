@@ -95,3 +95,36 @@ fieldset.devol legend{font-weight:600;padding:0 4px}
 .dv-ent{display:flex;gap:4px;align-items:center;flex:0 0 auto}.dv-ent input{width:5.5em;margin:0}.dv-ent span{font-size:.8em;color:var(--mut);min-width:2em}
 .prev-par{border:1px solid #bbb;border-radius:6px;padding:.4em .6em;margin:.6em 0}.prev-par table{font-size:.92em}
 @media print{.prev-par{break-inside:avoid}.prev-carga{break-inside:auto!important;page-break-inside:auto!important}}
+/* Pesagem, TV do pátio e Pode faturar */
+.pz{--av:light-dark(#8a4d00,#ffc46b);--avb:light-dark(#fff3e0,#3a2a10);--okt:light-dark(#1e7a3c,#7fd49a);--mt:light-dark(#7a1f1a,#f0a39d)}
+.pz .busca{display:grid;grid-template-columns:2fr 1fr;gap:8px}
+.ped{font:inherit;color:inherit;cursor:pointer;display:grid;grid-template-columns:auto 1fr auto;gap:2px 12px;align-items:center;width:100%;text-align:left;background:var(--cartao);border:1px solid var(--linha);border-radius:12px;padding:12px;margin:8px 0}
+.ped .n{font-weight:700;font-variant-numeric:tabular-nums}.ped small{grid-column:2/4;color:var(--mut);font-size:14px}
+.st{font-size:14px;font-weight:650;padding:3px 10px;border-radius:99px;background:var(--linha);white-space:nowrap}
+.st.pesado{background:var(--okbg);color:var(--okt)}.st.pesando,.st.conferir,.st.mudou{background:var(--avb);color:var(--av)}
+.pz .obs{background:var(--avb);color:var(--av);border-radius:10px;padding:10px 12px;margin:10px 0}
+.pz .item{border:1px solid var(--linha);background:var(--cartao);border-radius:14px;padding:14px;margin:12px 0}
+.pz .item.ok{background:var(--okbg);border-color:var(--ok)}
+.pz .item h3{margin:0 0 2px;font-size:18px}.pz .item h3 span{color:var(--mt);margin-right:8px}
+.pz .item p{margin:2px 0;color:var(--mut);font-size:15px}.pz .item p.alerta,.pz .dif.al,.pz span.alerta{color:var(--av)!important}
+.pz .cam{display:grid;grid-template-columns:1fr 1fr;gap:10px}.pz .item .bt{width:100%}
+.pz .peso{font-size:26px;font-weight:700;padding:5px 12px;font-variant-numeric:tabular-nums}
+.pz .dif{min-height:22px;margin:6px 0!important}.pz .dif.al{font-weight:650}
+.pz .pe{display:grid;grid-template-columns:1fr 2fr;gap:10px;position:sticky;bottom:0;background:var(--bg);padding:12px 0}
+.fatb{display:flex;gap:6px;flex-wrap:wrap}.fat button.bt.mini{min-height:44px}
+.na-tv main{max-width:none;padding:0}
+#tv{background:#141110;color:#fff;min-height:calc(100vh - 62px);padding:clamp(12px,1.6vw,34px);display:flex;flex-direction:column;overflow:auto}
+#tv:fullscreen{min-height:100vh}
+#tv .tvcab{display:flex;gap:10px 3vw;align-items:flex-end;flex-wrap:wrap;margin-bottom:1.2vw}
+#tv h1{font-size:clamp(22px,2.4vw,54px);margin:0;flex:1 1 200px}
+#tv .tvcab div{font-size:clamp(14px,1.15vw,24px);color:#d3cbc8}#tv .tvcab b{display:block;color:#fff;font-size:clamp(26px,3.4vw,76px);line-height:1;font-variant-numeric:tabular-nums}
+#tv .lin{display:grid;grid-template-columns:7.2em 1.5fr 2.6fr 7.4em;gap:4px 1.2vw;align-items:center;padding:clamp(7px,.6vw,16px) clamp(8px,.8vw,18px);border-top:1px solid #3d3633;font-size:clamp(15px,1.45vw,32px);line-height:1.25}
+#tv .lin .n{font-weight:750;font-size:1.2em;font-variant-numeric:tabular-nums}#tv .lin small{display:block;color:#c5bbb7;font-size:.78em}
+#tv .it{display:grid;grid-template-columns:5.4em 1fr;gap:0 .7em}#tv .it b{text-align:right;font-variant-numeric:tabular-nums}
+#tv .lin .s{font-weight:700;text-align:center;border-radius:8px;padding:.3em;background:#3d3633}
+#tv .pesando{background:#4a3500}#tv .pesando .s{background:#ffc83d;color:#2a1d00}#tv .conferir .s,#tv .mudou .s{background:#fff;color:#7a1f1a}
+#tv .nada{font-size:clamp(22px,2.4vw,54px);margin:auto}#tv .erro{color:#ffc83d}
+#tv footer{margin-top:auto;padding-top:12px;color:#c5bbb7;display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap;font-size:clamp(14px,1.1vw,24px)}
+#tv footer button{font:inherit;cursor:pointer;background:none;border:1px solid #8d827e;border-radius:10px;min-height:44px;padding:6px 14px;color:#fff}
+@media(max-width:700px){#tv .lin{grid-template-columns:1fr auto}#tv .cl{grid-column:1/3}#tv .its{grid-column:1/3;grid-row:3}#tv .lin .s{grid-row:1;grid-column:2;padding:.3em .8em}}
+@media(max-width:430px){.pz .cam,.pz .busca{grid-template-columns:1fr}}
