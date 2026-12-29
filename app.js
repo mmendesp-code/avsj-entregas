@@ -1399,7 +1399,7 @@ async function telaCargasTeste() {
     c.peds.push(p); c.kg += w.kg; c.kgVar += w.kgVar; c.sem += w.sem; c.semLista.push(...w.semLista); c.valor += Number(p.valor || 0);
   }
   // Santa Massa: pedidos a faturar lidos do portal, caixas de peso fixo. Só logística: não entra em valor nem em nota.
-  const { data: smPeds } = st.sm ? await sb.from("pedidos_sm").select("*").is("saiu_em", null).eq("liberado", true) : { data: [] };
+  const { data: smPeds } = st.sm ? await sb.from("pedidos_sm").select("*").is("saiu_em", null).or(`liberado.eq.true,previsto.lte.${hoje()}`) : { data: [] };
   const { data: smSinc } = await sb.from("sincronizacoes").select("ultima_ok").eq("nome", "pedidos_sm").maybeSingle();
   for (const p of smPeds || []) {
     const cid = semAcentoUp(p.cidade), k = "sm|" + semAcentoUp(p.cliente) + "|" + cid;
