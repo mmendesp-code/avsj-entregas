@@ -8,6 +8,10 @@ const tela = $("#tela");
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const brl = v => Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const hoje = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+// Entrega que nasceu do pedido só tem número de nota depois de faturada
+const docEnt = e => e?.nota_k2 ? "NF " + e.nota_k2 : e?.velis_pedido_id ? "pedido " + (e.pedido_k2 || "V" + e.velis_pedido_id) : "sem nota";
+const docCurto = e => e?.nota_k2 || docEnt(e);
+const diaDoc = e => e.emissao || (e.pedido_em ? new Date(e.pedido_em).toLocaleDateString("sv", { timeZone: "America/Sao_Paulo" }) : "");
 const dataBR = s => s ? s.slice(0, 10).split("-").reverse().join("/") : "";
 const horaBR = s => s ? new Date(s).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
 const NOME_STATUS = { pendente: "Pendente", entregue: "Entregue", nao_entregue: "Não entregue", parcial: "Parcial", retornar: "Retornar", retirado: "Cliente retirou" };
@@ -262,9 +266,10 @@ function cartaoParada(p, i, n) {
       <div class="end">${esc(enderecoTexto(c))} · <a href="${mapa}" target="_blank" rel="noopener">mapa</a></div></div>
       <div class="ordem"><button data-acao="sobe" data-i="${i}" aria-label="Subir" ${i === 0 ? "disabled" : ""}>↑</button> <button data-acao="desce" data-i="${i}" aria-label="Descer" ${i === n - 1 ? "disabled" : ""}>↓</button>
         ${n > 2 ? `<select data-pos="${i}" aria-label="Levar para a posição" title="Levar para a posição" style="width:auto;padding:.2em;margin-top:.3em">${Array.from({ length: n }, (_, k) => `<option value="${k}" ${k === i ? "selected" : ""}>${k === i ? "posição " : "ir p/ "}${k + 1}</option>`).join("")}</select>` : ""}</div></div>
-    <div class="notas">${p.entregas.map(e => `${e.empresas?.sigla ? esc(e.empresas.sigla) + " " : ""}NF ${esc(e.nota_k2)}`).join(", ")} · ${brl(p.valor)}</div>
+    <div class="notas">${p.entregas.map(e => `${e.empresas?.sigla ? esc(e.empresas.sigla) + " " : ""}${esc(docEnt(e))}`).join(", ")} · ${brl(p.valor)}</div>
+    ${p.status === "pendente" && p.entregas.some(e => !e.nota_k2) ? `<p class="pequeno alerta"><b>Ainda sem nota.</b> Confira com a logística antes de sair.</p>` : ""}
     ${p.status !== "pendente" ? `<p><span class="selo ${p.status}">${NOME_STATUS[p.status]}</span> ${horaBR(e0.marcado_em)}${mot ? " · " + esc(mot) : ""}${e0.observacao ? " · " + esc(e0.observacao) : ""}</p>` : ""}
-    ${p.entregas.filter(e => e.devolucao?.length).map(e => `<p class="pequeno"><b>NF ${esc(e.nota_k2)}</b> · ${esc(textoDevolucao(e, true))}</p>`).join("")}
+    ${p.entregas.filter(e => e.devolucao?.length).map(e => `<p class="pequeno"><b>${esc(docEnt(e))}</b> · ${esc(textoDevolucao(e, true))}</p>`).join("")}
     ${naFila ? `<p class="pequeno">Guardado no celular: vai ser enviado quando tiver sinal.</p>` : ""}
     ${p.status !== "pendente" ? `<p class="pequeno">Para corrigir, toque na opção certa.</p>` : ""}
     <div class="fila" style="margin-top:10px">
@@ -346,7 +351,7 @@ function blocoItensDev(p) {
   const comItens = p.entregas.filter(e => e.entrega_itens?.length);
   if (!comItens.length) return `<p class="pequeno">Esta nota veio sem a lista de itens: escreva na observação o que voltou.</p>`;
   return `<fieldset class="devol"><legend>O que voltou? <span class="pequeno">(deixe vazio o que foi entregue)</span></legend>
-    ${comItens.map(e => `${p.entregas.length > 1 ? `<p class="pequeno" style="margin:.4em 0 0"><b>${e.empresas?.sigla ? esc(e.empresas.sigla) + " " : ""}NF ${esc(e.nota_k2)}</b></p>` : ""}
+    ${comItens.map(e => `${p.entregas.length > 1 ? `<p class="pequeno" style="margin:.4em 0 0"><b>${e.empresas?.sigla ? esc(e.empresas.sigla) + " " : ""}${esc(docEnt(e))}</b></p>` : ""}
       ${[...e.entrega_itens].sort((a, b) => a.n_item - b.n_item).map(it => { const k = e.id + "|" + it.n_item, un = (it.unidade || "").toUpperCase().trim(), q = Number(it.quantidade || 0);
         return `<div class="dv-linha"><label for="dv-${esc(k)}">${esc(it.descricao || it.codigo)}<span class="pequeno">na nota: ${esc(qtdTxt(q, it.unidade))}${un === "KG" ? " · escreva os kg da etiqueta" : ""}</span></label>
         <div class="dv-ent"><input id="dv-${esc(k)}" data-dv="${esc(k)}" type="number" inputmode="decimal" min="0" max="${q}" step="${un === "KG" ? "0.001" : "1"}" placeholder="0"${(() => { const ja = e.status === "parcial" && (e.devolucao || []).find(x => x.n_item === it.n_item); return ja ? ` value="${Number(ja.qtd)}"` : ""; })()}><span>${esc(un)}</span><button type="button" class="bt sec mini" data-tudo="${esc(k)}">tudo</button></div></div>`; }).join("")}`).join("")}
@@ -421,7 +426,7 @@ async function telaAvisos() {
       return `<div class="cartao aviso ${a.situacao === "lido" ? "lido" : ""}">
         <div class="fila" style="align-items:flex-start"><div style="flex:3"><b>${esc(c.nome)}</b> <span class="selo ${e.status}">${NOME_STATUS[e.status] || ""}</span>
         <div class="end">${esc(enderecoTexto(c))}</div>
-        <div class="notas">${esc(e.empresas?.nome || "")} · NF ${esc(e.nota_k2)} · ${brl(e.valor)} · viagem ${dataBR(e.cargas?.data)} · ${horaBR(e.marcado_em)}${eu.papel === "vendedor" ? "" : e.vendedor_nota ? " · vendedor " + esc(e.vendedor_nota) : ""}</div>
+        <div class="notas">${esc(e.empresas?.nome || "")} · ${esc(docEnt(e))} · ${brl(e.valor)} · viagem ${dataBR(e.cargas?.data)} · ${horaBR(e.marcado_em)}${eu.papel === "vendedor" ? "" : e.vendedor_nota ? " · vendedor " + esc(e.vendedor_nota) : ""}</div>
         <p>Motivo: <b>${esc(e.motivos?.descricao || "não informado")}</b>${e.observacao ? `<br>${esc(e.observacao)}` : ""}${e.devolucao?.length ? `<br>${esc(textoDevolucao(e))}` : ""}</p>
         ${ac.length ? `<p class="pequeno">${ac.map(x => `${horaBR(x.criado_em)}: ${NOME_ACAO[x.tipo]}${x.nova_data ? " para " + dataBR(x.nova_data) : ""}${x.descricao ? " · " + esc(x.descricao) : ""}`).join("<br>")}</p>` : ""}
         </div>${fotos[i] ? `<img class="foto" alt="Foto do local" src="${fotos[i]}" data-grande="${i}">` : ""}</div>
@@ -454,11 +459,11 @@ function formularioAcao(a) {
 async function telaClientesVendedor() {
   const st = telaClientesVendedor.f || (telaClientesVendedor.f = { de: addDias(hoje(), -15), ate: hoje(), sit: "", emp: "", busca: "" });
   const { data } = await sb.from("entregas").select("*, clientes(nome,cidade,uf,bairro,endereco,cnpj), cargas(data,placa), empresas(nome,sigla), motivos(descricao)")
-    .gte("emissao", st.de).lte("emissao", st.ate).order("emissao", { ascending: false }).limit(1000);
+    .or(`and(emissao.gte.${st.de},emissao.lte.${st.ate}),and(emissao.is.null,pedido_em.gte.${st.de},pedido_em.lt.${addDias(st.ate, 1)})`).order("emissao", { ascending: false }).limit(1000);
   const todas = (data || []).map(e => ({ ...e, sit: !e.carga_id ? "aguardando" : e.status }));
   const NOME_SIT = { aguardando: "Aguardando carga", ...NOME_STATUS, pendente: "Na rota" };
   const b = st.busca.trim().toLowerCase();
-  const l = todas.filter(e => (!st.emp || String(e.empresa_id) === st.emp) && (!b || (e.clientes?.nome || "").toLowerCase().includes(b) || String(e.nota_k2).includes(b))
+  const l = todas.filter(e => (!st.emp || String(e.empresa_id) === st.emp) && (!b || (e.clientes?.nome || "").toLowerCase().includes(b) || docEnt(e).toLowerCase().includes(b))
     && (!st.sit || (st.sit === "problema" ? ["nao_entregue", "parcial", "retornar"].includes(e.sit) : e.sit === st.sit)));
   const cont = s => todas.filter(e => e.sit === s).length;
   const probl = todas.filter(e => ["nao_entregue", "parcial", "retornar"].includes(e.sit)).length;
@@ -479,7 +484,7 @@ async function telaClientesVendedor() {
       <div style="flex:2 1 12em"><label for="v-busca">Cliente ou NF</label><input id="v-busca" type="search" value="${esc(st.busca)}" placeholder="buscar"></div>
     </div></div>
     <div class="lista-ent">${l.map((e, i) => `<button class="cartao ent ${e.sit}" data-ver="${i}">
-      <div class="fila" style="align-items:flex-start"><div style="flex:3;text-align:left"><b>${esc(e.clientes?.nome)}</b><div class="pequeno">${esc(e.clientes?.cidade || "")}/${esc(e.clientes?.uf || "")} · ${esc(sigla(e.empresas))} NF ${esc(e.nota_k2)} · emitida ${dataBR(e.emissao)}</div>
+      <div class="fila" style="align-items:flex-start"><div style="flex:3;text-align:left"><b>${esc(e.clientes?.nome)}</b><div class="pequeno">${esc(e.clientes?.cidade || "")}/${esc(e.clientes?.uf || "")} · ${esc(sigla(e.empresas))} ${esc(docEnt(e))} · ${e.emissao ? "emitida " + dataBR(e.emissao) : "pedido de " + dataBR(diaDoc(e))}</div>
       <div class="pequeno">${e.carga_id ? `Viagem ${dataBR(e.cargas?.data)}${e.marcado_em ? " · marcado " + horaBR(e.marcado_em) : ""}` : "Ainda não foi para carga"}${e.motivos ? " · " + esc(e.motivos.descricao) : ""}</div></div>
       <div style="flex:1;text-align:right"><span class="selo ${e.sit}">${NOME_SIT[e.sit]}</span><div><b>${brl(e.valor)}</b></div></div></div></button>`).join("") || `<p class="vazio">Nenhuma nota com esses filtros.</p>`}</div>`;
   const f = (id, k) => $(id)?.addEventListener("change", ev => { st[k] = ev.target.value; desenhar(); });
@@ -497,8 +502,8 @@ async function detalheEntrega(e, NOME_SIT) {
   const nomeMot = id => motivos.find(m => m.id === id)?.descricao || "";
   abrirModal(`<h2>${esc(c.nome)}</h2>
     <p class="pequeno">${esc(enderecoTexto(c))}${c.cnpj ? " · " + esc(c.cnpj) : ""}</p>
-    <p><span class="selo ${e.sit}">${NOME_SIT[e.sit]}</span> ${esc(e.empresas?.nome || "")} · NF ${esc(e.nota_k2)} · ${brl(e.valor)}</p>
-    <p class="pequeno">Emitida ${dataBR(e.emissao)} · ${e.carga_id ? `viagem ${dataBR(e.cargas?.data)}` : "aguardando carga"}${e.marcado_em ? ` · marcado ${horaBR(e.marcado_em)}` : ""}</p>
+    <p><span class="selo ${e.sit}">${NOME_SIT[e.sit]}</span> ${esc(e.empresas?.nome || "")} · ${esc(docEnt(e))} · ${brl(e.valor)}</p>
+    <p class="pequeno">${e.emissao ? "Emitida " + dataBR(e.emissao) : "Pedido de " + dataBR(diaDoc(e)) + ", ainda sem nota"} · ${e.carga_id ? `viagem ${dataBR(e.cargas?.data)}` : "aguardando carga"}${e.marcado_em ? ` · marcado ${horaBR(e.marcado_em)}` : ""}</p>
     ${e.motivos || e.observacao ? `<p>Motivo: <b>${esc(e.motivos?.descricao || "não informado")}</b>${e.observacao ? `<br>${esc(e.observacao)}` : ""}</p>` : ""}
     ${e.devolucao?.length ? `<h3>O que voltou</h3><div class="scroll"><table><thead><tr><th>Produto</th><th class="v">Na nota</th><th class="v">Voltou</th><th class="v">Kg</th></tr></thead><tbody>${e.devolucao.map(x => `<tr><td>${esc(x.descricao || x.codigo)}</td><td class="v">${esc(qtdTxt(Number(x.qtd_nota), x.unidade))}</td><td class="v">${esc(qtdTxt(Number(x.qtd), x.unidade))}</td><td class="v">${x.kg == null ? "—" : num(x.kg, 1)}</td></tr>`).join("")}<tr><td colspan="3"><b>Total</b></td><td class="v"><b>${num(somaDev(e.devolucao), 1)}</b></td></tr></tbody></table></div>` : ""}
     ${foto ? `<img alt="Foto do local" style="width:100%;border-radius:12px" src="${foto}">` : ""}
@@ -547,7 +552,7 @@ async function telaPainel() {
     ${Object.keys(motivosCont).length ? `<h2>Motivos</h2>${Object.entries(motivosCont).sort((a, b) => b[1] - a[1]).map(([m, n]) => `<div class="fila"><span style="flex:2">${esc(m)}</span><span style="flex:3"><span class="barra" style="display:block"><i style="width:${n / Math.max(...Object.values(motivosCont)) * 100}%;background:var(--nao)"></i></span></span><b style="flex:0 0 30px">${n}</b></div>`).join("")}` : ""}
     <h2>Não entregues e parciais</h2>
     <div class="scroll"><table><thead><tr><th>Quando</th><th>Cliente</th><th>NF</th><th>Motivo</th><th class="esconde-cel">Vendedor agiu?</th><th class="v">Valor</th></tr></thead><tbody>
-    ${falhas.map(e => { const ac = (acoes || []).filter(a => a.entrega_id === e.id); return `<tr><td>${horaBR(e.marcado_em)}</td><td>${esc(e.clientes?.nome)}<div class="pequeno">${esc(e.empresas?.nome)} · ${esc(e.clientes?.cidade || "")}</div></td><td>${esc(e.nota_k2)}</td><td><span class="selo ${e.status}">${NOME_STATUS[e.status]}</span><div class="pequeno">${esc(e.motivos?.descricao || "")}${e.observacao ? " · " + esc(e.observacao) : ""}${e.devolucao?.length ? "<br>" + esc(textoDevolucao(e, true)) : ""}</div>${e.foto_path ? `<button class="link" data-foto="${esc(e.foto_path)}">ver foto</button>` : ""}</td><td class="esconde-cel">${ac.length ? ac.map(a => NOME_ACAO[a.tipo] + (a.nova_data ? " " + dataBR(a.nova_data) : "")).join(", ") : `<span class="erro">ainda não</span>`}</td><td class="v">${brl(e.valor)}</td></tr>`; }).join("") || `<tr><td colspan="6" class="vazio">Nenhuma no período.</td></tr>`}
+    ${falhas.map(e => { const ac = (acoes || []).filter(a => a.entrega_id === e.id); return `<tr><td>${horaBR(e.marcado_em)}</td><td>${esc(e.clientes?.nome)}<div class="pequeno">${esc(e.empresas?.nome)} · ${esc(e.clientes?.cidade || "")}</div></td><td>${esc(docCurto(e))}</td><td><span class="selo ${e.status}">${NOME_STATUS[e.status]}</span><div class="pequeno">${esc(e.motivos?.descricao || "")}${e.observacao ? " · " + esc(e.observacao) : ""}${e.devolucao?.length ? "<br>" + esc(textoDevolucao(e, true)) : ""}</div>${e.foto_path ? `<button class="link" data-foto="${esc(e.foto_path)}">ver foto</button>` : ""}</td><td class="esconde-cel">${ac.length ? ac.map(a => NOME_ACAO[a.tipo] + (a.nova_data ? " " + dataBR(a.nova_data) : "")).join(", ") : `<span class="erro">ainda não</span>`}</td><td class="v">${brl(e.valor)}</td></tr>`; }).join("") || `<tr><td colspan="6" class="vazio">Nenhuma no período.</td></tr>`}
     </tbody></table></div>`;
   const mud = (k, v) => { st[k] = v; if (k === "uf") st.cidade = ""; desenhar(); };
   $("#p-de").addEventListener("change", e => mud("de", e.target.value));
@@ -560,7 +565,28 @@ async function telaPainel() {
 
 // ---------- Romaneio de carga (gestores) ----------
 const num = (v, d = 0) => Number(v || 0).toLocaleString("pt-BR", { minimumFractionDigits: d, maximumFractionDigits: d });
+// Fila de Montar carga: o banco transforma pedidos do Velis e notas da Santa Massa em entregas (fila_atualizar). O XML fica de reserva.
+const FILA_PED = { em: 0, erro: null, info: null, leu: 0 };
+async function atualizarFila(forcar) {
+  if (!forcar && Date.now() - FILA_PED.em < 60000) return;
+  FILA_PED.em = Date.now();
+  try { const r = await comPrazo(sb.rpc("fila_atualizar"), 20000); if (r.error) throw r.error; FILA_PED.info = r.data; FILA_PED.erro = null; }
+  catch (e) { console.warn(e); FILA_PED.erro = e; FILA_PED.em = 0; }
+}
+async function lerVelisParaFila() { // leitura no servidor, no máximo uma a cada 4 min; avisa se chegou coisa nova, sem mexer no que está marcado
+  if (Date.now() - FILA_PED.leu < 60000 || !navigator.onLine) return; FILA_PED.leu = Date.now();
+  try { const { data, error } = await sb.functions.invoke("pedidos-velis", { body: { auto: true } }); if (error || !data || data.recente || !data.lidos) return;
+    await atualizarFila(true); if (aba === "montar" && $("#m-novos")) $("#m-novos").hidden = false; } catch (e) { console.warn(e); }
+}
+function avisosRomaneio(l, carga) {
+  const pend = l.filter(e => e.status === "pendente"), sem = pend.filter(e => !e.nota_k2), av = l.filter(e => e.aviso);
+  const outra = carga.placa ? pend.filter(e => e.empresa_id === 1 && e.nota_k2 && e.placa_nota !== carga.placa && (e.placa_nota || e.velis_pedido_id)) : [];
+  return `${sem.length ? `<p class="alerta">${plural(sem.length, "pedido", "pedidos")} desta carga ainda sem nota: ${sem.map(e => esc(docCurto(e).replace("pedido ", ""))).join(", ")}. ${carga.placa ? `Em <b>Pode faturar</b> já aparece a placa ${esc(carga.placa)}.` : `Escolha o veículo: a placa vai na nota.`}</p>` : ""}
+    ${outra.length ? `<p class="alerta"><b>Placa diferente da nota.</b> A carga está com ${esc(carga.placa)}, mas ${outra.map(e => `a NF ${esc(e.nota_k2)} saiu ${e.placa_nota ? "com " + esc(e.placa_nota) : "sem placa"}`).join(", ")}. Confira antes do MDF-e.</p>` : ""}
+    ${av.map(e => `<p class="alerta"><b>${esc(e.clientes?.nome || "")}, ${esc(docEnt(e))}:</b> ${esc(e.aviso)}${e.aviso.startsWith("Este pedido saiu") ? "" : ` <button class="link sem-impr" data-visto="${e.id}">já conferi</button>`}</p>`).join("")}`;
+}
 async function telaRomaneio() {
+  await atualizarFila();
   const st = telaRomaneio.f || (telaRomaneio.f = { carga: null });
   const [{ data: cargas }, { data: pessoas }] = await Promise.all([
     sb.from("cargas").select("*").gte("data", addDias(hoje(), -30)).order("data", { ascending: false }).order("id", { ascending: false }),
@@ -579,11 +605,12 @@ async function telaRomaneio() {
   const paradas = agruparParadas(l);
   const emps = [...new Map(l.map(e => [e.empresa_id, e.empresas])).entries()].sort((a, b) => a[0] - b[0]);
   const soma = (arr, k) => arr.reduce((t, e) => t + Number(e[k] || 0), 0);
+  const vol = arr => arr.some(e => e.volumes != null) ? num(soma(arr, "volumes")) : "—"; // pedido sem nota ainda não tem volumes
   const itens = new Map();
   for (const e of l) for (const it of e.entrega_itens || []) {
     const k = e.empresa_id + "|" + it.codigo + "|" + it.unidade;
     if (!itens.has(k)) itens.set(k, { emp: e.empresas?.nome, codigo: it.codigo, descricao: embNota(it.descricao).base, unidade: it.unidade, q: 0, v: 0, kg: 0, sem: 0, orig: new Set(), vari: varS.has(e.empresa_id + "|" + it.codigo) });
-    const x = itens.get(k); somaEmb(x, it.descricao); x.q += Number(it.quantidade || 0); x.v += Number(it.valor || 0); if (it.peso_kg == null) x.sem++; else { x.kg += Number(it.peso_kg); if (it.peso_origem) x.orig.add(it.peso_origem); }
+    const x = itens.get(k); somaEmb(x, it.descricao); x.q += Number(it.quantidade || 0); if (it.valor == null) x.semV = true; x.v += Number(it.valor || 0); if (it.peso_kg == null) x.sem++; else { x.kg += Number(it.peso_kg); if (it.peso_origem) x.orig.add(it.peso_origem); }
   }
   const listaItens = [...itens.values()].sort((a, b) => (a.emp + a.descricao).localeCompare(b.emp + b.descricao));
   const semItens = l.filter(e => !(e.entrega_itens || []).length).length;
@@ -602,18 +629,19 @@ async function telaRomaneio() {
     ${carga.saiu_em ? `<p class="pequeno sem-impr">Saiu da empresa às <b>${new Date(carga.saiu_em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</b>.${mudOrdem.length ? ` <span class="alerta">Ordem das paradas mudada depois da saída: ${mudOrdem.map(x => `${new Date(x.em).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })} (${esc(nomeP(x.pessoa_id))})`).join(", ")}.</span>` : ""}</p>` : `<p class="pequeno sem-impr">Ainda não saiu da empresa: o motorista pode acertar a ordem no celular antes de carregar.</p>`}
     <div class="sem-impr">${barraOcupacao(soma(l, "peso_calc_kg"), Number((veiculos || []).find(v => v.placa === carga.placa)?.capacidade_kg) || null)}</div>
     ${l.some(e => e.itens_sem_peso) ? `<p class="pequeno alerta sem-impr">${l.reduce((t, e) => t + (e.itens_sem_peso || 0), 0)} item(ns) sem peso nesta carga: o peso real é maior. Cadastre em <b>Veículos e pesos</b>.</p>` : ""}
+    ${avisosRomaneio(l, carga)}
     <div class="scroll"><table><thead><tr><th>Empresa</th><th class="v">Paradas</th><th class="v">Notas</th><th class="v">Volumes</th><th class="v">Peso (kg)</th><th class="v">Valor</th></tr></thead><tbody>
-    ${emps.map(([id, em]) => { const le = l.filter(e => e.empresa_id === id); return `<tr><td>${esc(em?.nome)}</td><td class="v">${new Set(le.map(e => e.cliente_id)).size}</td><td class="v">${le.length}</td><td class="v">${num(soma(le, "volumes"))}</td><td class="v">${num(soma(le, "peso_calc_kg"), 0)}</td><td class="v">${brl(soma(le, "valor"))}</td></tr>`; }).join("")}
-    <tr><th>Total da carga</th><th class="v">${paradas.length}</th><th class="v">${l.length}</th><th class="v">${num(soma(l, "volumes"))}</th><th class="v">${num(soma(l, "peso_calc_kg"), 0)}</th><th class="v">${brl(soma(l, "valor"))}</th></tr></tbody></table></div>
+    ${emps.map(([id, em]) => { const le = l.filter(e => e.empresa_id === id); return `<tr><td>${esc(em?.nome)}</td><td class="v">${new Set(le.map(e => e.cliente_id)).size}</td><td class="v">${le.length}</td><td class="v">${vol(le)}</td><td class="v">${num(soma(le, "peso_calc_kg"), 0)}</td><td class="v">${brl(soma(le, "valor"))}</td></tr>`; }).join("")}
+    <tr><th>Total da carga</th><th class="v">${paradas.length}</th><th class="v">${l.length}</th><th class="v">${vol(l)}</th><th class="v">${num(soma(l, "peso_calc_kg"), 0)}</th><th class="v">${brl(soma(l, "valor"))}</th></tr></tbody></table></div>
     <h2>Itens para carregar</h2>
-    ${semItens ? `<p class="pequeno sem-impr">${semItens} nota(s) sem itens: foram importadas antes desta versão. Importe os XMLs de novo para completar (não duplica).</p>` : ""}
+    ${semItens ? `<p class="pequeno sem-impr">${semItens} nota(s) sem itens. Importe os XMLs de novo para completar (não duplica).</p>` : ""}
     <div class="scroll"><table><thead><tr>${emps.length > 1 ? "<th>Empresa</th>" : ""}<th>Código</th><th>Produto</th><th>Un.</th><th class="v">Quantidade</th><th class="v">Peso (kg)</th><th class="v esconde-cel">Valor</th></tr></thead><tbody>
-    ${listaItens.map(x => `<tr${x.sem ? ' class="item-sem-peso"' : ""}>${emps.length > 1 ? `<td>${esc(x.emp)}</td>` : ""}<td>${esc(x.codigo)}</td><td>${esc(x.descricao)}${x.vari ? SELO_VAR : ""}${x.sem ? ` <span class="selo semplaca">sem peso</span>` : ""}${embHtml(x)}</td><td>${esc(x.unidade)}</td><td class="v">${num(x.q, x.q % 1 ? 3 : 0)}</td><td class="v">${x.sem && !x.kg ? "—" : num(x.kg, x.kg % 1 ? 1 : 0)}${x.orig.size ? `<div class="pequeno origem-peso sem-impr">${[...x.orig].map(o => esc(ORIGEM_PESO[o] || o)).join(" + ")}</div>` : ""}</td><td class="v esconde-cel">${brl(x.v)}</td></tr>`).join("") || `<tr><td colspan="7" class="vazio">Sem itens.</td></tr>`}
+    ${listaItens.map(x => `<tr${x.sem ? ' class="item-sem-peso"' : ""}>${emps.length > 1 ? `<td>${esc(x.emp)}</td>` : ""}<td>${esc(x.codigo)}</td><td>${esc(x.descricao)}${x.vari ? SELO_VAR : ""}${x.sem ? ` <span class="selo semplaca">sem peso</span>` : ""}${embHtml(x)}</td><td>${esc(x.unidade)}</td><td class="v">${num(x.q, x.q % 1 ? 3 : 0)}</td><td class="v">${x.sem && !x.kg ? "—" : num(x.kg, x.kg % 1 ? 1 : 0)}${x.orig.size ? `<div class="pequeno origem-peso sem-impr">${[...x.orig].map(o => esc(ORIGEM_PESO[o] || o)).join(" + ")}</div>` : ""}</td><td class="v esconde-cel">${x.semV && !x.v ? "—" : brl(x.v)}</td></tr>`).join("") || `<tr><td colspan="7" class="vazio">Sem itens.</td></tr>`}
     </tbody></table></div>
     <h2>Paradas na ordem da rota</h2>
     <div class="scroll"><table class="romaneio"><thead><tr><th>#</th><th>Cliente</th><th>Notas</th><th class="v">Vol.</th><th class="v">Peso</th><th class="v">Valor</th><th>Recebido por</th><th class="sem-impr">Ordem</th></tr></thead><tbody>
-    ${paradas.map((p, i) => { const c = p.cliente; const porEmp = emps.map(([id, em]) => { const ne = p.entregas.filter(e => e.empresa_id === id); return ne.length ? `<div>${emps.length > 1 ? `<b>${esc(sigla(em))}:</b> ` : ""}${ne.map(e => `${esc(e.nota_k2)}${e.status === "pendente" ? ` <button class="link sem-impr" data-tirar="${e.id}" title="Tirar esta nota da carga" aria-label="Tirar a NF ${esc(e.nota_k2)} da carga">tirar</button>` : ""}`).join(", ")}</div>` : ""; }).join("");
-      return `<tr><td>${i + 1}</td><td><b>${esc(c.nome)}</b><div class="pequeno">${esc(enderecoTexto(c))}${c.cnpj ? " · " + esc(c.cnpj) : ""}</div></td><td>${porEmp}</td><td class="v">${num(soma(p.entregas, "volumes"))}</td><td class="v">${num(soma(p.entregas, "peso_calc_kg"), 0)}</td><td class="v">${brl(p.valor)}</td><td class="assina"></td><td class="sem-impr" style="white-space:nowrap"><button class="bt sec mini" data-mover="${i}" data-dir="-1" aria-label="Subir" ${i === 0 ? "disabled" : ""}>↑</button> <button class="bt sec mini" data-mover="${i}" data-dir="1" aria-label="Descer" ${i === paradas.length - 1 ? "disabled" : ""}>↓</button></td></tr>`; }).join("")}
+    ${paradas.map((p, i) => { const c = p.cliente; const porEmp = emps.map(([id, em]) => { const ne = p.entregas.filter(e => e.empresa_id === id); return ne.length ? `<div>${emps.length > 1 ? `<b>${esc(sigla(em))}:</b> ` : ""}${ne.map(e => `${esc(docCurto(e))}${e.status === "pendente" ? ` <button class="link sem-impr" data-tirar="${e.id}" title="Tirar esta nota da carga" aria-label="Tirar a ${esc(docEnt(e))} da carga">tirar</button>` : ""}`).join(", ")}</div>` : ""; }).join("");
+      return `<tr><td>${i + 1}</td><td><b>${esc(c.nome)}</b><div class="pequeno">${esc(enderecoTexto(c))}${c.cnpj ? " · " + esc(c.cnpj) : ""}</div></td><td>${porEmp}</td><td class="v">${vol(p.entregas)}</td><td class="v">${num(soma(p.entregas, "peso_calc_kg"), 0)}</td><td class="v">${brl(p.valor)}</td><td class="assina"></td><td class="sem-impr" style="white-space:nowrap"><button class="bt sec mini" data-mover="${i}" data-dir="-1" aria-label="Subir" ${i === 0 ? "disabled" : ""}>↑</button> <button class="bt sec mini" data-mover="${i}" data-dir="1" aria-label="Descer" ${i === paradas.length - 1 ? "disabled" : ""}>↓</button></td></tr>`; }).join("")}
     </tbody></table></div>
     <p class="pequeno">Gerado em ${new Date().toLocaleString("pt-BR")}. Clientes comuns às duas empresas aparecem numa parada só, com as notas de cada empresa separadas.</p>
     <p class="sem-impr"><button class="link" id="r-desf">Desfazer esta carga (as notas voltam para Montar carga)</button></p>`;
@@ -624,6 +652,7 @@ async function telaRomaneio() {
     [paradas[i], paradas[j]] = [paradas[j], paradas[i]];
     const rs = await Promise.all(paradas.flatMap((pp, k) => pp.entregas.filter(e => e.ordem !== (k + 1) * 10).map(e => sb.from("entregas").update({ ordem: (k + 1) * 10 }).eq("id", e.id))));
     const er = rs.find(r => r.error); if (er) toast("Erro ao mudar a ordem: " + er.error.message); desenhar(); }));
+  tela.querySelectorAll("[data-visto]").forEach(b => b.addEventListener("click", async () => { const { error } = await sb.from("entregas").update({ aviso: null }).eq("id", Number(b.dataset.visto)); if (error) toast("Erro: " + error.message); desenhar(); }));
   tela.querySelectorAll("[data-tirar]").forEach(b => b.addEventListener("click", async () => {
     const { error } = await sb.from("entregas").update({ carga_id: null }).eq("id", Number(b.dataset.tirar)).eq("status", "pendente");
     if (error) { toast("Erro: " + error.message); return; } toast("Nota tirada da carga: voltou para Montar carga."); desenhar(); }));
@@ -751,7 +780,7 @@ function barraOcupacao(peso, cap) {
 // ---------- Importar notas (gestores) ----------
 async function telaImportar() {
   tela.innerHTML = `<h1>Importar notas</h1>
-    <p class="sub">Escolha os XMLs das NF-e (Avícola e Santa Massa, pode misturar). As notas ficam aguardando carga; depois, em <b>Montar carga</b>, você marca quais vão no caminhão. Nota já importada é ignorada.</p>
+    <p class="sub">Os pedidos do Velis já entram sozinhos em <b>Montar carga</b>. Use o XML para o que não veio por lá: nota lançada direto no K2 ou nota da Santa Massa que ficou de fora. Se o pedido já estiver no app, o XML só completa os dados dele.</p>
     <div class="cartao"><label for="imp-arq">Arquivos XML</label><input id="imp-arq" type="file" accept=".xml,text/xml" multiple></div>
     <div id="imp-prev"></div>`;
   $("#imp-arq").addEventListener("change", async e => {
@@ -772,16 +801,17 @@ async function telaImportar() {
       (data || []).forEach(x => ja[x.chave_nfe] = x);
     }
     validas.sort((a, b) => (a.emissao + a.cidade + a.nome).localeCompare(b.emissao + b.cidade + b.nome));
-    const novas = validas.filter(n => !ja[n.chave]);
+    const { casa, duvida } = await casarXml(validas, ja);
+    const novas = validas.filter(n => !ja[n.chave] && !casa.has(n.chave));
     $("#imp-prev").innerHTML = `${erros.length ? `<div class="cartao"><b>Fora da importação (${erros.length})</b><p class="pequeno">${erros.map(esc).join("<br>")}</p></div>` : ""}
-      ${validas.length ? `<div class="cartao"><b>${novas.length} notas novas</b>${validas.length - novas.length ? ` · ${validas.length - novas.length} já estavam no app (só completo itens e dados que faltarem)` : ""}
+      ${validas.length ? `<div class="cartao"><b>${novas.length} notas novas</b>${casa.size ? ` · ${casa.size} de pedidos que já estão no app (entram no mesmo lugar, sem repetir)` : ""}${duvida.size ? `<p class="alerta">${plural(duvida.size, "nota é", "notas são")} de cliente com pedido no app, mas com produtos diferentes: ${[...duvida].map(([ch, e]) => `NF ${esc(validas.find(n => n.chave === ch).nNF)} e ${esc(docEnt(e))}`).join("; ")}. Se for a mesma venda, informe a nota em Pode faturar antes de importar, para não carregar em dobro.</p>` : ""}${validas.length - novas.length - casa.size ? ` · ${validas.length - novas.length - casa.size} já estavam no app (só completo itens e dados que faltarem)` : ""}
       <div class="scroll"><table><thead><tr><th>Emp.</th><th>Emissão</th><th>NF</th><th>Cliente</th><th>Cidade</th><th class="v">Valor</th><th></th></tr></thead><tbody>
-      ${validas.map(n => `<tr><td><b>${esc(sigla(n.empresa))}</b></td><td>${dataBR(n.emissao)}</td><td>${esc(n.nNF)}</td><td>${esc(n.nome)}</td><td>${esc(n.cidade)}/${esc(n.uf)}</td><td class="v">${brl(n.valor)}</td><td class="pequeno">${ja[n.chave] ? (ja[n.chave].carga_id ? "já em carga" : "já importada") : "nova"}</td></tr>`).join("")}
+      ${validas.map(n => `<tr><td><b>${esc(sigla(n.empresa))}</b></td><td>${dataBR(n.emissao)}</td><td>${esc(n.nNF)}</td><td>${esc(n.nome)}</td><td>${esc(n.cidade)}/${esc(n.uf)}</td><td class="v">${brl(n.valor)}</td><td class="pequeno">${ja[n.chave] ? (ja[n.chave].carga_id ? "já em carga" : "já importada") : casa.has(n.chave) ? esc(casa.get(n.chave).velis_pedido_id ? "do pedido " + (casa.get(n.chave).pedido_k2 || "") : "já na fila") : "nova"}</td></tr>`).join("")}
       </tbody></table></div><p class="erro" id="imp-msg"></p><button class="bt" id="imp-ok">Importar</button></div>` : `<p class="vazio">Nenhuma nota válida.</p>`}`;
     $("#imp-ok")?.addEventListener("click", async ev => {
       const btn = ev.target; btn.disabled = true; btn.textContent = "Importando…";
-      try { const r = await importarNotas(validas, ja);
-        $("#imp-prev").innerHTML = `<div class="cartao"><b>Pronto.</b> ${r.novas} notas novas aguardando carga${r.completadas ? `; ${r.completadas} já existentes completadas` : ""}.
+      try { const r = await importarNotas(validas, ja, casa); await atualizarFila(true);
+        $("#imp-prev").innerHTML = `<div class="cartao"><b>Pronto.</b> ${r.novas} notas novas aguardando carga${r.casadas ? `; ${r.casadas} juntadas ao pedido que já estava no app` : ""}${r.completadas ? `; ${r.completadas} já existentes completadas` : ""}.
           ${r.semVendedor.length ? `<p class="pequeno">Representante sem cadastro no app (o aviso vai só para os gestores): ${r.semVendedor.map(esc).join(", ")}. Cadastre em Pessoas, com o nome como aparece na nota.</p>` : ""}
           <p><button class="bt" id="imp-montar">Montar carga</button></p></div>`;
         $("#imp-montar").addEventListener("click", () => { aba = "montar"; montarAbas(); desenhar(); }); }
@@ -789,7 +819,27 @@ async function telaImportar() {
     });
   });
 }
-async function importarNotas(notas, ja) {
+const semZero = n => String(n || "").replace(/^0+/, "");
+// XML x o que já está no app sem chave: mesma nota; ou, na Avícola, mesmo cliente, mesmos produtos e quantidade parecida (o pesável muda na balança)
+async function casarXml(notas, ja) {
+  const casa = new Map(), duvida = new Map(), livres = notas.filter(n => !ja[n.chave]), cand = new Map();
+  const cols = "id,empresa_id,carga_id,cliente_id,nota_k2,status,pedido_k2,velis_pedido_id,pedido_em,placa_nota,clientes(cnpj),entrega_itens(codigo,quantidade)";
+  const junta = ({ data, error }) => { if (error) throw error; (data || []).forEach(e => cand.set(e.id, e)); };
+  for (let j = 0; j < livres.length; j += 100) { const l = livres.slice(j, j + 100);
+    junta(await sb.from("entregas").select(cols).is("chave_nfe", null).in("nota_k2", [...new Set(l.flatMap(n => [n.nNF, semZero(n.nNF)]))]));
+    const { data: cl, error } = await sb.from("clientes").select("id").in("cnpj", [...new Set(l.map(n => n.destDoc))]); if (error) throw error;
+    if (cl?.length) junta(await sb.from("entregas").select(cols).is("chave_nfe", null).eq("empresa_id", 1).is("nota_k2", null).neq("status", "retirado").gte("pedido_em", addDias(hoje(), -30)).in("cliente_id", cl.map(c => c.id)).order("pedido_em")); }
+  const usada = new Set(), pega = (n, e) => { casa.set(n.chave, e); usada.add(e.id); };
+  for (const n of livres) { const e = [...cand.values()].find(e => !usada.has(e.id) && e.empresa_id === n.empresa.id && e.nota_k2 && semZero(e.nota_k2) === semZero(n.nNF)); if (e) pega(n, e); }
+  const cods = l => [...new Set(l.map(i => String(i.codigo)))].sort().join("|"), tot = l => l.reduce((t, i) => t + Number(i.quantidade || 0), 0);
+  for (const n of livres.filter(n => n.empresa.id === 1 && !casa.has(n.chave)).sort((a, b) => a.emissao.localeCompare(b.emissao))) {
+    const doc = [...cand.values()].filter(e => !usada.has(e.id) && e.empresa_id === 1 && !e.nota_k2 && e.clientes?.cnpj === n.destDoc && diaDoc(e) <= n.emissao);
+    const q = tot(n.itens), e = doc.filter(e => cods(e.entrega_itens || []) === cods(n.itens) && Math.abs(tot(e.entrega_itens || []) - q) <= 0.2 * q).sort((a, b) => Math.abs(tot(a.entrega_itens) - q) - Math.abs(tot(b.entrega_itens) - q))[0];
+    if (e) pega(n, e); else if (doc.length) duvida.set(n.chave, doc[0]); }
+  for (const [ch, e] of duvida) if (usada.has(e.id)) duvida.delete(ch);
+  return { casa, duvida };
+}
+async function importarNotas(notas, ja, casa = new Map()) {
   const { data: vend } = await sb.from("pessoas").select("id,nome_k2,nome").eq("papel", "vendedor");
   const acharVend = nome => vend?.find(v => (v.nome_k2 || v.nome || "").toUpperCase() === nome)?.id || null;
   const semVendedor = new Set(); let novas = 0, completadas = 0;
@@ -799,28 +849,43 @@ async function importarNotas(notas, ja) {
   const idCli = Object.fromEntries(clientes.map(x => [x.cnpj, x.id]));
   const linhas = notas.map(n => { const vid = n.vendedor ? acharVend(n.vendedor) : null; if (n.vendedor && !vid) semVendedor.add(n.vendedor);
     return { carga_id: null, cliente_id: idCli[n.destDoc], empresa_id: n.empresa.id, nota_k2: n.nNF, chave_nfe: n.chave, cnpj_emitente: n.emitCnpj, valor: n.valor, emissao: n.emissao, vendedor_id: vid, vendedor_nota: n.vendedor || null, volumes: n.volumes, peso_kg: n.peso, placa_nota: n.placa || null }; });
-  const novasL = linhas.filter(l => !ja[l.chave_nfe]);
+  let casadas = 0;
+  for (const l of linhas) { const e = casa.get(l.chave_nfe); if (!e) continue; // o pedido (ou a nota da Santa Massa) já está no app: completa no mesmo registro, na carga em que estiver
+    const { carga_id, vendedor_id, vendedor_nota, placa_nota, ...upd } = l; if (vendedor_id) upd.vendedor_id = vendedor_id; if (vendedor_nota) upd.vendedor_nota = vendedor_nota; if (placa_nota) upd.placa_nota = placa_nota;
+    const { data: ok, error } = await sb.from("entregas").update(upd).eq("id", e.id).is("chave_nfe", null).select("id,status"); if (error) throw error; if (!ok?.length) continue;
+    if (ok[0].status === "pendente") { const r = await sb.from("entrega_itens").delete().eq("entrega_id", e.id); if (r.error) throw r.error; } else ja[l.chave_nfe] = { ...e, semItens: true }; // já entregue: os itens ficam, a devolução aponta para eles
+    casadas++; }
+  const novasL = linhas.filter(l => !ja[l.chave_nfe] && !casa.has(l.chave_nfe));
   for (let j = 0; j < novasL.length; j += 200) { const { data: ins, error } = await sb.from("entregas").upsert(novasL.slice(j, j + 200), { onConflict: "chave_nfe", ignoreDuplicates: true }).select("id"); if (error) throw error; novas += ins?.length || 0; }
   const porChave = {};
   for (let j = 0; j < notas.length; j += 200) { const { data } = await sb.from("entregas").select("id,chave_nfe,volumes,emissao,placa_nota").in("chave_nfe", notas.slice(j, j + 200).map(n => n.chave)); (data || []).forEach(x => porChave[x.chave_nfe] = x); }
   const [manual, velisP] = await Promise.all([mapaPesoManual(), mapaPesoVelis()]);
-  const itens = notas.flatMap(n => porChave[n.chave] ? n.itens.map(it => ({ ...it, ...pesoItem(it, manual, n.empresa.id, velisP), entrega_id: porChave[n.chave].id })) : []);
+  const itens = notas.flatMap(n => porChave[n.chave] && !ja[n.chave]?.semItens ? n.itens.map(it => ({ ...it, ...pesoItem(it, manual, n.empresa.id, velisP), entrega_id: porChave[n.chave].id })) : []);
   for (let j = 0; j < itens.length; j += 500) { const r = await sb.from("entrega_itens").upsert(itens.slice(j, j + 500), { onConflict: "entrega_id,n_item", ignoreDuplicates: true }); if (r.error) throw r.error; }
   for (const n of notas) { const x = porChave[n.chave]; if (!x || !ja[n.chave]) continue;
     const upd = {}; if (x.volumes == null && (n.volumes || n.peso)) { upd.volumes = n.volumes; upd.peso_kg = n.peso; } if (!x.emissao) upd.emissao = n.emissao; if (!x.placa_nota && n.placa) upd.placa_nota = n.placa;
     if (Object.keys(upd).length) { await sb.from("entregas").update(upd).eq("id", x.id); completadas++; } }
   const cart = linhas.filter(l => l.vendedor_id).map(l => ({ cliente_id: l.cliente_id, empresa_id: l.empresa_id, vendedor_id: l.vendedor_id }));
   if (cart.length) await sb.from("carteira").upsert(cart, { onConflict: "cliente_id,empresa_id", ignoreDuplicates: true });
-  return { novas, completadas, semVendedor: [...semVendedor] };
+  return { novas, completadas, casadas, semVendedor: [...semVendedor] };
 }
 
 // ---------- Montar carga (gestores) ----------
+// Em que pé está cada pedido aberto (pesagem e observação), pelas regras do Pode faturar
+async function situacaoPedidos() { try { const { data } = await sb.rpc("faturar_lista"); return new Map((data?.pedidos || []).map(p => [Number(p.id), p])); } catch { return new Map(); } }
+function seloSitu(e, situ) {
+  if (!e.velis_pedido_id || e.nota_k2) return "";
+  const p = situ.get(Number(e.velis_pedido_id)); if (!p) return "";
+  const t = p.pesaveis && p.situacao !== "pesado" ? ["semplaca", "falta pesar, peso do pedido"] : p.situacao === "pesado" ? ["entregue", "pesado"] : null;
+  return `${t ? `<div><span class="selo ${t[0]}">${t[1]}</span></div>` : ""}${p.obs ? `<div class="pequeno ${p.alerta ? "alerta" : ""}">${esc(p.obs)}</div>` : ""}`;
+}
 async function telaMontar() {
   const st = telaMontar.f || (telaMontar.f = { de: "", ate: "", cidade: "", empresa: "", rota: "", marcadas: new Set(), viagem: proximoDiaUtil(hoje()) });
-  const [{ data }, { data: abertas }, { data: pess }, { data: rotasL }, coord] = await Promise.all([
-    sb.from("entregas").select("id,empresa_id,nota_k2,valor,volumes,peso_calc_kg,itens_sem_peso,emissao,placa_nota,pendencia,saida_prevista,veiculo_previsto,cliente_id,clientes(nome,cidade,uf,bairro,cnpj),empresas(codigo,nome,sigla)").is("carga_id", null).eq("status", "pendente").order("emissao").limit(2000),
-    sb.from("cargas").select("id,data,placa,motorista_id,regiao,rota_id,entregas(id,cliente_id,nota_k2,status,peso_calc_kg,clientes(nome,cidade))").gte("data", addDias(hoje(), -3)).order("data").order("id"),
-    sb.from("pessoas").select("id,nome"), sb.from("rotas").select("*").eq("ativo", true).order("nome"), mapaCoord()]);
+  await atualizarFila();
+  const [{ data }, { data: abertas }, { data: pess }, { data: rotasL }, coord, situ] = await Promise.all([
+    sb.from("entregas").select("id,empresa_id,nota_k2,pedido_k2,velis_pedido_id,pedido_em,aviso,valor,volumes,peso_calc_kg,itens_sem_peso,emissao,placa_nota,pendencia,saida_prevista,veiculo_previsto,cliente_id,clientes(nome,cidade,uf,bairro,cnpj),empresas(codigo,nome,sigla)").is("carga_id", null).eq("status", "pendente").order("emissao").limit(2000),
+    sb.from("cargas").select("id,data,placa,motorista_id,regiao,rota_id,entregas(id,cliente_id,nota_k2,pedido_k2,velis_pedido_id,status,peso_calc_kg,clientes(nome,cidade))").gte("data", addDias(hoje(), -3)).order("data").order("id"),
+    sb.from("pessoas").select("id,nome"), sb.from("rotas").select("*").eq("ativo", true).order("nome"), mapaCoord(), situacaoPedidos()]);
   const rota = (rotasL || []).find(r => String(r.id) === String(st.rota)) || null;
   const nomeP = id => pess?.find(x => x.id === id)?.nome || "";
   const { data: veics } = await sb.from("veiculos").select("placa,capacidade_kg");
@@ -828,9 +893,9 @@ async function telaMontar() {
   const pesoCarga = c => (c.entregas || []).reduce((t, e) => t + Number(e.peso_calc_kg || 0), 0);
   const todas = data || [];
   const cidades = [...new Set(todas.map(e => e.clientes?.cidade).filter(Boolean))].sort();
-  const vis = todas.filter(e => (!st.de || (e.emissao || "") >= st.de) && (!st.ate || (e.emissao || "") <= st.ate) && (!st.cidade || e.clientes?.cidade === st.cidade) && (!st.empresa || String(e.empresa_id) === st.empresa) && (!rota || naRota(rota, e.clientes, rotasL)))
-    .sort(rota ? (a, b) => compararRota(rota)(a.clientes, b.clientes) || (a.emissao || "").localeCompare(b.emissao || "")
-      : (a, b) => ((a.clientes?.cidade || "") + (a.clientes?.nome || "") + (a.emissao || "")).localeCompare((b.clientes?.cidade || "") + (b.clientes?.nome || "") + (b.emissao || "")));
+  const vis = todas.filter(e => (!st.de || diaDoc(e) >= st.de) && (!st.ate || diaDoc(e) <= st.ate) && (!st.cidade || e.clientes?.cidade === st.cidade) && (!st.empresa || String(e.empresa_id) === st.empresa) && (!rota || naRota(rota, e.clientes, rotasL)))
+    .sort(rota ? (a, b) => compararRota(rota)(a.clientes, b.clientes) || diaDoc(a).localeComparediaDoc(b)
+      : (a, b) => ((a.clientes?.cidade || "") + (a.clientes?.nome || "") + diaDoc(a)).localeCompare((b.clientes?.cidade || "") + (b.clientes?.nome || "") + diaDoc(b)));
   // equilíbrio: cargas de hoje em diante, por dia
   const dias = [...new Set((abertas || []).filter(c => c.data >= hoje()).map(c => c.data))];
   const nomeC = c => `${dataBR(c.data)} · ${esc(c.regiao || "carga " + c.id)} · ${esc(c.placa ? inic(c.placa) : "sem veículo")}`;
@@ -839,26 +904,28 @@ async function telaMontar() {
   for (const id of [...st.marcadas]) if (!todas.some(e => e.id === id)) st.marcadas.delete(id);
   const marc = todas.filter(e => st.marcadas.has(e.id));
   const soma = (arr, k) => arr.reduce((t, e) => t + Number(e[k] || 0), 0);
-  const resumo = `${marc.length} notas · ${new Set(marc.map(e => e.cliente_id)).size} clientes · ${kg(soma(marc, "peso_calc_kg"))}${marc.some(e => e.itens_sem_peso) ? ` (${marc.filter(e => e.itens_sem_peso).length} nota(s) com item sem peso)` : ""} · ${brl(soma(marc, "valor"))}${marc.length ? " · " + [...new Set(marc.map(e => sigla(e.empresas)))].join(" + ") : ""}`;
+  const resumo = `${plural(marc.length, "pedido ou nota", "pedidos e notas")} · ${new Set(marc.map(e => e.cliente_id)).size} clientes · ${kg(soma(marc, "peso_calc_kg"))}${marc.some(e => e.itens_sem_peso) ? ` (${marc.filter(e => e.itens_sem_peso).length} nota(s) com item sem peso)` : ""} · ${brl(soma(marc, "valor"))}${marc.length ? " · " + [...new Set(marc.map(e => sigla(e.empresas)))].join(" + ") : ""}`;
   // Peso por placa da nota x capacidade: cadastrada, ou a referência de um Bongo (estimativa do Marcelo: 1.600 a 1.800 kg). Só avisa; não divide sozinho.
   const porPlaca = new Map(); for (const e of todas) if (e.placa_nota) porPlaca.set(e.placa_nota, (porPlaca.get(e.placa_nota) || 0) + Number(e.peso_calc_kg || 0));
   const alertasPlaca = [...porPlaca].map(([pl, k]) => { const cap = capDe(pl);
     if (cap) return k > cap ? `<b>${esc(inic(pl))}</b> (${esc(pl)}): ${kg(k)} nas notas, acima da capacidade cadastrada de ${kg(cap)}.` : "";
     return k > REF_BONGO ? `<b>${esc(inic(pl))}</b> (${esc(pl)}): ${kg(k)} nas notas, acima de ${kg(REF_BONGO)}, o limite de um Bongo (estimativa; capacidade não cadastrada). Pode precisar de 2 caminhões.`
       : k > REF_BONGO_ALERTA ? `<b>${esc(inic(pl))}</b> (${esc(pl)}): ${kg(k)} nas notas, perto do limite de um Bongo (${kg(REF_BONGO_ALERTA)} a ${kg(REF_BONGO)}, estimativa).` : ""; }).filter(Boolean);
-  tela.innerHTML = `<h1>Montar carga</h1><p class="sub">${todas.length} notas aguardando carga. Filtre, marque as que vão no caminhão e crie a carga. Veículo e motorista você escolhe depois, no Romaneio.</p>
+  tela.innerHTML = `<h1>Montar carga</h1><p class="sub">${plural(todas.length, "pedido ou nota", "pedidos e notas")} aguardando carga${todas.some(e => !e.nota_k2) ? ` (${todas.filter(e => !e.nota_k2).length} ainda sem nota)` : ""}. Filtre, marque o que vai no caminhão e crie a carga. No Romaneio você escolhe o veículo, e a placa aparece em Pode faturar.</p>
+    ${FILA_PED.erro ? `<p class="alerta">Não consegui atualizar os pedidos do Velis agora. A lista pode estar incompleta. <button class="link" id="m-tenta">tentar de novo</button></p>` : FILA_PED.info?.lido_em ? `<p class="pequeno">Velis lido às ${horaBR(FILA_PED.info.lido_em)}.</p>` : ""}
+    <p id="m-novos" hidden><button class="bt sec mini" id="m-ver">Chegaram mudanças do Velis: atualizar a lista</button></p>
     ${alertasPlaca.map(a => `<p class="alerta">Peso por placa da nota: ${a}</p>`).join("")}
     ${equis.length ? htmlEquilibrio({ sug: sugs }, nomeC) : ""}
     <div class="cartao"><div class="fila" style="flex-wrap:wrap">
       <div><label for="m-rota">Rota</label><select id="m-rota"><option value="">Todas as cidades</option>${(rotasL || []).map(r => `<option value="${r.id}" ${String(r.id) === String(st.rota) ? "selected" : ""}>${esc(r.nome)}${r.a_confirmar ? " (a confirmar)" : ""}</option>`).join("")}</select></div>
-      <div><label for="m-de">Emissão de</label><input type="date" id="m-de" value="${st.de}"></div>
+      <div><label for="m-de">Data de</label><input type="date" id="m-de" value="${st.de}"></div>
       <div><label for="m-ate">até</label><input type="date" id="m-ate" value="${st.ate}"></div>
       <div><label for="m-cid">Cidade</label><select id="m-cid"><option value="">Todas</option>${cidades.map(c => `<option ${c === st.cidade ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></div>
       <div><label for="m-emp">Empresa</label><select id="m-emp"><option value="">Todas</option>${empresas.filter(x => minhasEmpresas.includes(x.id)).map(x => `<option value="${x.id}" ${String(x.id) === st.empresa ? "selected" : ""}>${esc(sigla(x))}</option>`).join("")}</select></div>
     </div>${rota ? `<p class="pequeno">Rota <b>${esc(rota.nome)}</b>: ${rota.cidades.map(esc).join(" → ")}${(rota.ufs || []).length ? " + outras cidades de " + rota.ufs.map(esc).join(", ") : ""}. A lista já está na ordem da rota (cidades e bairros) e a carga nasce nela. Costuma sair: ${rota.dias_sugeridos.length ? rota.dias_sugeridos.map(d => DIAS_SEM[d]).join(", ") : "sem dia fixo"} (só sugestão).${rota.a_confirmar ? " Ordem ainda a confirmar em Rotas." : ""}</p>` : ""}</div>
     <p class="pequeno"><button class="link" id="m-todas">marcar as ${vis.length} da lista</button> · <button class="link" id="m-nenhuma">desmarcar tudo</button></p>
-    <div class="scroll"><table><thead><tr><th><input type="checkbox" id="m-tudo" title="Marcar ou desmarcar todas da lista" aria-label="Marcar ou desmarcar todas da lista" ${vis.length && vis.every(e => st.marcadas.has(e.id)) ? "checked" : ""} ${vis.length ? "" : "disabled"}></th><th>Emp.</th><th>Emissão</th><th>NF</th><th>Cliente</th><th>Cidade</th><th title="Placa que veio na nota. Nota da Avícola sem placa pode ser retirada pelo cliente ou carga montada de última hora.">Placa na nota</th><th class="v">Peso</th><th class="v">Valor</th></tr></thead><tbody>
-    ${vis.map(e => `<tr><td><input type="checkbox" data-id="${e.id}" ${st.marcadas.has(e.id) ? "checked" : ""} aria-label="Incluir NF ${esc(e.nota_k2)}"></td><td><b>${esc(sigla(e.empresas))}</b></td><td>${dataBR(e.emissao)}</td><td>${esc(e.nota_k2)}</td><td>${esc(e.clientes?.nome)}<div class="pequeno">${esc(e.clientes?.bairro || "")}</div>${e.saida_prevista ? `<div><span class="selo variavel">sai ${dataBR(e.saida_prevista)}${e.veiculo_previsto ? " · " + esc(inic(e.veiculo_previsto)) + " (" + esc(e.veiculo_previsto) + ")" : ""}</span> <button class="link" data-saida="${e.id}">tirar a data</button></div>` : ""}${e.pendencia ? `<div><span class="selo semplaca">pendente</span> <span class="pequeno alerta">${esc(e.pendencia)}</span> <button class="link" data-pend="${e.id}">resolvido</button></div>` : ""}</td><td>${esc(e.clientes?.cidade || "")}/${esc(e.clientes?.uf || "")}</td><td>${e.placa_nota ? esc(e.placa_nota) : e.empresas?.codigo === "santa_massa" ? `<span class="pequeno">—</span>` : `<span class="selo semplaca" title="Pode ser cliente que retira ou carga de última hora: decida antes de montar">sem placa</span>`}</td><td class="v">${kg(e.peso_calc_kg)}${e.itens_sem_peso ? `<div class="pequeno alerta">${e.itens_sem_peso} item(ns) sem peso</div>` : ""}</td><td class="v">${brl(e.valor)}</td></tr>`).join("") || `<tr><td colspan="9" class="vazio">Nenhuma nota aguardando carga${todas.length ? " com esses filtros" : ". Importe os XMLs em Importar notas"}.</td></tr>`}
+    <div class="scroll"><table><thead><tr><th><input type="checkbox" id="m-tudo" title="Marcar ou desmarcar todas da lista" aria-label="Marcar ou desmarcar todas da lista" ${vis.length && vis.every(e => st.marcadas.has(e.id)) ? "checked" : ""} ${vis.length ? "" : "disabled"}></th><th>Emp.</th><th>Data</th><th>Nota ou pedido</th><th>Cliente</th><th>Cidade</th><th title="Placa que veio na nota. Nota da Avícola sem placa pode ser retirada pelo cliente ou carga montada de última hora.">Placa na nota</th><th class="v">Peso</th><th class="v">Valor</th></tr></thead><tbody>
+    ${vis.map(e => `<tr><td><input type="checkbox" data-id="${e.id}" ${st.marcadas.has(e.id) ? "checked" : ""} aria-label="Incluir ${esc(docEnt(e))}"></td><td><b>${esc(sigla(e.empresas))}</b></td><td>${dataBR(diaDoc(e))}</td><td>${esc(docCurto(e))}</td><td>${esc(e.clientes?.nome)}<div class="pequeno">${esc(e.clientes?.bairro || "")}</div>${seloSitu(e, situ)}${e.aviso ? `<div class="pequeno alerta">${esc(e.aviso)}${e.aviso.startsWith("Este pedido saiu") ? "" : ` <button class="link" data-visto="${e.id}">já conferi</button>`}</div>` : ""}${e.saida_prevista ? `<div><span class="selo variavel">sai ${dataBR(e.saida_prevista)}${e.veiculo_previsto ? " · " + esc(inic(e.veiculo_previsto)) + " (" + esc(e.veiculo_previsto) + ")" : ""}</span> <button class="link" data-saida="${e.id}">tirar a data</button></div>` : ""}${e.pendencia ? `<div><span class="selo semplaca">pendente</span> <span class="pequeno alerta">${esc(e.pendencia)}</span> <button class="link" data-pend="${e.id}">resolvido</button></div>` : ""}</td><td>${esc(e.clientes?.cidade || "")}/${esc(e.clientes?.uf || "")}</td><td>${e.placa_nota ? esc(e.placa_nota) : !e.nota_k2 ? `<span class="pequeno">vem da carga</span>` : e.empresas?.codigo === "santa_massa" ? `<span class="pequeno">—</span>` : `<span class="selo semplaca" title="Pode ser cliente que retira ou carga de última hora: decida antes de montar">sem placa</span>`}</td><td class="v">${kg(e.peso_calc_kg)}${e.itens_sem_peso ? `<div class="pequeno alerta">${e.itens_sem_peso} item(ns) sem peso</div>` : ""}</td><td class="v">${brl(e.valor)}</td></tr>`).join("") || `<tr><td colspan="9" class="vazio">Nada aguardando carga${todas.length ? " com esses filtros" : ". Os pedidos do Velis entram aqui sozinhos; o que não vier, traga em Importar notas"}.</td></tr>`}
     </tbody></table></div>
     <div class="cartao"><b>Marcadas:</b> <span id="m-res">${resumo}</span>
       <div class="fila" style="flex-wrap:wrap"><div style="flex:2 1 16em"><label for="m-destino">Colocar em</label><select id="m-destino"><option value="">Nova carga</option>${(abertas || []).map(c => `<option value="${c.id}" ${String(c.id) === String(st.destino || "") ? "selected" : ""}>Carga existente: ${dataBR(c.data)} · ${esc(c.regiao || "")} · ${esc(c.placa || "sem veículo")}${c.motorista_id ? " · " + esc(nomeP(c.motorista_id)) : ""} · ${kg(pesoCarga(c))}${capDe(c.placa) ? " de " + kg(capDe(c.placa)) : ""}</option>`).join("")}</select></div>
@@ -878,7 +945,7 @@ async function telaMontar() {
   tela.querySelectorAll("[data-id]").forEach(c => c.addEventListener("change", ocup));
   $("#m-destino").addEventListener("change", e => { st.destino = e.target.value; $("#m-viagem-box").hidden = !!st.destino; $("#m-ok").textContent = st.destino ? "Adicionar à carga" : "Criar carga"; ocup(); });
   tela.querySelectorAll("[data-id]").forEach(c => c.addEventListener("change", () => { const id = Number(c.dataset.id); c.checked ? st.marcadas.add(id) : st.marcadas.delete(id); const t = $("#m-tudo"); t.checked = vis.every(e => st.marcadas.has(e.id)); t.indeterminate = !t.checked && vis.some(e => st.marcadas.has(e.id));
-    const m = todas.filter(e => st.marcadas.has(e.id)); $("#m-res").textContent = `${m.length} notas · ${new Set(m.map(e => e.cliente_id)).size} clientes · ${kg(soma(m, "peso_calc_kg"))}${m.some(e => e.itens_sem_peso) ? ` (${m.filter(e => e.itens_sem_peso).length} nota(s) com item sem peso)` : ""} · ${brl(soma(m, "valor"))}`; }));
+    const m = todas.filter(e => st.marcadas.has(e.id)); $("#m-res").textContent = `${plural(m.length, "pedido ou nota", "pedidos e notas")} · ${new Set(m.map(e => e.cliente_id)).size} clientes · ${kg(soma(m, "peso_calc_kg"))}${m.some(e => e.itens_sem_peso) ? ` (${m.filter(e => e.itens_sem_peso).length} nota(s) com item sem peso)` : ""} · ${brl(soma(m, "valor"))}`; }));
   const tudo = $("#m-tudo"); tudo.indeterminate = vis.some(e => st.marcadas.has(e.id)) && !tudo.checked;
   tudo.addEventListener("change", () => { vis.forEach(e => tudo.checked ? st.marcadas.add(e.id) : st.marcadas.delete(e.id)); desenhar(); });
   $("#m-todas").addEventListener("click", () => { vis.forEach(e => st.marcadas.add(e.id)); desenhar(); });
@@ -894,22 +961,26 @@ async function telaMontar() {
   });
   $("#m-ret").addEventListener("toggle", async () => {
     if (!$("#m-ret").open) return;
-    const { data, error } = await sb.from("entregas").select("id,nota_k2,marcado_em,clientes(nome,cidade),empresas(codigo,nome,sigla)").eq("status", "retirado").is("carga_id", null).gte("marcado_em", addDias(hoje(), -15)).order("marcado_em", { ascending: false }).limit(300);
+    const { data, error } = await sb.from("entregas").select("id,nota_k2,pedido_k2,velis_pedido_id,marcado_em,clientes(nome,cidade),empresas(codigo,nome,sigla)").eq("status", "retirado").is("carga_id", null).gte("marcado_em", addDias(hoje(), -15)).order("marcado_em", { ascending: false }).limit(300);
     const box = $("#m-ret-lista"); if (error) { box.textContent = "Erro: " + error.message; return; }
-    box.innerHTML = (data || []).length ? `<table><tbody>${data.map(e => `<tr><td>${esc(sigla(e.empresas))} NF ${esc(e.nota_k2)}</td><td>${esc(e.clientes?.nome)}<div class="pequeno">${esc(e.clientes?.cidade || "")}</div></td><td>${dataBR((e.marcado_em || "").slice(0, 10))}</td><td><button class="link" data-volta="${e.id}">voltar para a fila</button></td></tr>`).join("")}</tbody></table>` : "Nenhuma.";
+    box.innerHTML = (data || []).length ? `<table><tbody>${data.map(e => `<tr><td>${esc(sigla(e.empresas))} ${esc(docEnt(e))}</td><td>${esc(e.clientes?.nome)}<div class="pequeno">${esc(e.clientes?.cidade || "")}</div></td><td>${dataBR((e.marcado_em || "").slice(0, 10))}</td><td><button class="link" data-volta="${e.id}">voltar para a fila</button></td></tr>`).join("")}</tbody></table>` : "Nenhuma.";
     box.querySelectorAll("[data-volta]").forEach(b => b.addEventListener("click", async () => {
       const { error: er } = await sb.from("entregas").update({ status: "pendente", marcado_em: null, observacao: null, marcado_por: null }).eq("id", Number(b.dataset.volta)).eq("status", "retirado");
       if (er) { toast("Erro: " + er.message); return; } toast("Nota de volta na fila de carga."); telaMontar(); }));
   });
+  lerVelisParaFila(); $("#m-tenta")?.addEventListener("click", desenhar); $("#m-ver")?.addEventListener("click", desenhar);
+  tela.querySelectorAll("[data-visto]").forEach(b => b.addEventListener("click", async () => { const { error } = await sb.from("entregas").update({ aviso: null }).eq("id", Number(b.dataset.visto)); toast(error ? "Erro: " + error.message : "Aviso conferido."); if (!error) desenhar(); }));
   tela.querySelectorAll("[data-saida]").forEach(b => b.addEventListener("click", async () => {
     const { error } = await sb.from("entregas").update({ saida_prevista: null, veiculo_previsto: null }).eq("id", Number(b.dataset.saida)); toast(error ? "Erro: " + error.message : "Data de saída tirada."); if (!error) desenhar(); }));
   tela.querySelectorAll("[data-pend]").forEach(b => b.addEventListener("click", async () => { if (!confirm("Marcar a pendência desta nota como resolvida?")) return;
     const { error } = await sb.from("entregas").update({ pendencia: null }).eq("id", Number(b.dataset.pend)); toast(error ? "Erro: " + error.message : "Pendência resolvida."); if (!error) desenhar(); }));
   $("#m-ok").addEventListener("click", async ev => {
     const sel = todas.filter(e => st.marcadas.has(e.id)); const viagem = $("#m-viagem").value;
-    if (!sel.length) { $("#m-msg").textContent = "Marque pelo menos uma nota."; return; }
+    if (!sel.length) { $("#m-msg").textContent = "Marque pelo menos um pedido ou nota."; return; }
     const pend = sel.filter(e => e.pendencia);
-    if (pend.length && !confirm(`Atenção: ${pend.length} nota(s) marcada(s) com pendência (NF ${pend.map(e => e.nota_k2).join(", ")}). Confirmou antes de carregar?`)) return;
+    if (pend.length && !confirm(`Atenção: ${pend.length} nota(s) marcada(s) com pendência (${pend.map(docEnt).join(", ")}). Confirmou antes de carregar?`)) return;
+    const seg = sel.filter(e => situ.get(e.velis_pedido_id)?.alerta === 1 && !situ.get(e.velis_pedido_id).liberado);
+    if (seg.length && !confirm(`Atenção à observação de ${plural(seg.length, "pedido", "pedidos")}:\n\n${seg.map(e => `${docEnt(e)}, ${e.clientes?.nome || ""}: ${situ.get(e.velis_pedido_id).obs}`).join("\n")}\n\nColocar na carga mesmo assim?`)) return;
     const destino = Number(st.destino) || null;
     if (!destino && !viagem) { $("#m-msg").textContent = "Escolha a data da viagem."; return; }
     const outraData = sel.filter(e => e.saida_prevista && e.saida_prevista !== (destino ? (abertas || []).find(c => c.id === destino)?.data : viagem));
@@ -919,7 +990,7 @@ async function telaMontar() {
     try {
       let base = 0; const jaNaCarga = new Map();
       if (destino) { const { data: ex } = await sb.from("entregas").select("cliente_id,ordem").eq("carga_id", destino); (ex || []).forEach(x => { base = Math.max(base, x.ordem || 0); if (!jaNaCarga.has(x.cliente_id)) jaNaCarga.set(x.cliente_id, x.ordem); }); }
-      else { r = await sb.from("cargas").insert({ data: viagem, placa: null, motorista_id: null, ufs: [...new Set(sel.map(e => e.clientes?.uf).filter(Boolean))], regiao: rota ? rota.nome : [...new Set(sel.map(e => e.clientes?.cidade).filter(Boolean))].join(", "), rota_id: rota?.id || null, origem: "xml", criado_por: eu.id }).select("id").single();
+      else { r = await sb.from("cargas").insert({ data: viagem, placa: null, motorista_id: null, ufs: [...new Set(sel.map(e => e.clientes?.uf).filter(Boolean))], regiao: rota ? rota.nome : [...new Set(sel.map(e => e.clientes?.cidade).filter(Boolean))].join(", "), rota_id: rota?.id || null, origem: sel.some(e => e.velis_pedido_id) ? "pedidos" : "xml", criado_por: eu.id }).select("id").single();
         if (r.error) throw r.error; }
       const rotaC = rota || (destino ? (rotasL || []).find(r => r.id === (abertas || []).find(c => c.id === destino)?.rota_id) : null);
       const ord = rotaC ? [...sel].sort((a, b) => compararRota(rotaC)(a.clientes, b.clientes)) : [...sel].sort((a, b) => ((a.clientes?.cidade || "") + (a.clientes?.bairro || "") + (a.clientes?.nome || "")).localeCompare((b.clientes?.cidade || "") + (b.clientes?.bairro || "") + (b.clientes?.nome || "")));
@@ -1060,7 +1131,7 @@ function sugerirEquilibrio(cargasDia, capDe, coord) {
     let excesso = de.peso - de.cap;
     const porCli = new Map(); for (const e of de.c.entregas || []) { if (e.status !== "pendente") continue;
       const p = porCli.get(e.cliente_id) || { cliente_id: e.cliente_id, nome: e.clientes?.nome, cidade: semAcentoUp(e.clientes?.cidade), kg: 0, ids: [], notas: [] };
-      p.kg += Number(e.peso_calc_kg || 0); p.ids.push(e.id); p.notas.push(e.nota_k2); porCli.set(e.cliente_id, p); }
+      p.kg += Number(e.peso_calc_kg || 0); p.ids.push(e.id); p.notas.push(docEnt(e)); porCli.set(e.cliente_id, p); }
     const paradas = [...porCli.values()];
     const recebe = info.filter(x => x !== de && x.peso < x.cap).map(x => ({ x, km: kmCidades(de.cids, x.cids, coord) })).filter(r => r.km <= VIZINHA_KM).sort((a, b) => a.km - b.km);
     for (const r of recebe) { if (excesso <= 0) break;
@@ -1087,7 +1158,7 @@ function htmlEquilibrio(eq, nomeC) {
     <p class="pequeno">Carga acima do limite e carga vizinha com folga (rotas a até ~${VIZINHA_KM} km pelas cidades). O app só sugere: nada muda sem você confirmar. Cliente vai inteiro (todas as notas dele).</p>
     ${eq.sug.map((s, i) => s.falta ? `<p class="alerta">${nomeC(s.de.c)}: ainda sobram ${kg(s.falta)} acima de ${kg(s.de.cap)}${s.de.capReal ? "" : " (estimativa de um Bongo; carga sem veículo)"}, sem carga vizinha com folga. Pode precisar de outro caminhão.</p>`
       : `<div style="border-top:1px solid #ddd;padding:.5em 0"><p><b>${nomeC(s.de.c)}</b> passou de ${kg(s.de.cap)}${s.de.capReal ? "" : " (estimativa de um Bongo)"} → passar <b>${s.paradas.length} cliente(s), ${kg(s.kg)}</b> para <b>${nomeC(s.para.c)}</b> (~${num(s.km, 0)} km entre as rotas), que fica com ${kg(s.para.peso)} de ${kg(s.para.cap)}.</p>
-        <ul class="pequeno">${s.paradas.map(p => `<li>${esc(p.nome || "")} · ${esc(p.cidade)} · ${kg(p.kg)} · NF ${p.notas.map(esc).join(", ")}</li>`).join("")}</ul>
+        <ul class="pequeno">${s.paradas.map(p => `<li>${esc(p.nome || "")} · ${esc(p.cidade)} · ${kg(p.kg)} · ${p.notas.map(esc).join(", ")}</li>`).join("")}</ul>
         <button class="bt sec mini" data-equi="${i}">Passar estas notas</button></div>`).join("")}</div>`; }
 
 // ---------- Veículos e pesos (gestores) ----------
@@ -1203,7 +1274,7 @@ function casarPedidosNotas(pedidos, notas) { // nota do app (importada) com mesm
   const usada = new Set(), m = new Map();
   for (const p of [...pedidos].sort((a, b) => (a.enviado_em || "").localeCompare(b.enviado_em || ""))) {
     const v = Number(p.valor || 0);
-    const n = notas.find(n => !usada.has(n.id) && n.cnpj && n.cnpj === p.cnpj && n.emissao >= (p.enviado_em || "").slice(0, 10) && Math.abs(Number(n.valor) - v) <= Math.max(1, v * 0.01));
+    const n = notas.find(n => n.velis_pedido_id === p.id) || notas.find(n => !n.velis_pedido_id && !usada.has(n.id) && n.cnpj && n.cnpj === p.cnpj && n.emissao >= (p.enviado_em || "").slice(0, 10) && Math.abs(Number(n.valor) - v) <= Math.max(1, v * 0.01));
     if (n) { usada.add(n.id); m.set(p.id, n); }
   }
   return m;
@@ -1384,7 +1455,7 @@ async function telaCargasTeste() {
   const cabeEm = (k, cx = 0) => { const f = (frota || []).filter(v => Number(v.capacidade_kg) >= k && !(limiteCaixasSm(v) < cx && limiteCaixasSm(v) != null)); return f.length ? f.filter(v => Number(v.capacidade_kg) === Number(f[0].capacidade_kg)) : []; };
   const regioes = Object.fromEntries((regs || []).map(r => [r.cidade, r]));
   const lp = (peds || []).filter(p => p.cliente_velis_id); // linha só com a foto, ainda sem a primeira leitura completa, fica de fora
-  const { data: nts } = await sb.from("entregas").select("id,valor,emissao,nota_k2,peso_calc_kg,carga_id,status,clientes(cnpj)").eq("empresa_id", 1).gte("emissao", desde.slice(0, 10)).limit(3000);
+  const { data: nts } = await sb.from("entregas").select("id,velis_pedido_id,valor,emissao,nota_k2,peso_calc_kg,carga_id,status,clientes(cnpj)").eq("empresa_id", 1).gte("emissao", desde.slice(0, 10)).limit(3000);
   const notas = (nts || []).map(n => ({ ...n, cnpj: (n.clientes?.cnpj || "").replace(/\D/g, "") }));
   const casa = casarPedidosNotas(lp, notas);
   const situ = p => casa.has(p.id) ? "faturado" : (p.itens || []).every(i => i.qtd_faturada == null) ? "aguardando" : "sem_nota";
@@ -1711,31 +1782,38 @@ function pintarTvSm(t, todas, vis, tp) {
 }
 
 // Pode faturar (gestão e faturamento)
-async function telaFaturar() { await buscarPz(); await pintarFaturar(); pedirLeituraVelis(); }
+async function telaFaturar() { await atualizarFila(); await buscarPz(); await pintarFaturar(); pedirLeituraVelis(); }
 async function pintarFaturar() {
   const { data: ult } = await sb.from("pesagens").select("pedido_id,nota_k2,faturado_em,pedidos_velis(id_erp,cliente_nome)").not("nota_k2", "is", null).order("faturado_em", { ascending: false }).limit(8);
+  const { data: fc, error: ec } = await sb.rpc("fila_cargas_dos_pedidos"); if (ec) console.warn(ec);
   if (aba !== "faturar") return;
+  const cargaDe = p => fc?.cargas?.[p.id] || null, semNum = fc?.sem_numero || [];
   const de = s => PZ.ped.filter(p => s(p)).sort((a, b) => a.rota.localeCompare(b.rota) || a.id - b.id);
   const pes = de(p => p.situacao === "pesado"), livre = de(p => p.situacao === "livre"), seg = de(p => p.pesaveis === 0 && p.situacao === "conferir"), falta = de(p => p.pesaveis > 0 && p.situacao !== "pesado");
   const acoes = p => p.reservado_por && !p.reserva_minha ? `<span class="pequeno">${esc(p.reservado_por)} está faturando</span>` : `<div class="fatb">${p.reserva_minha ? `<button class="bt mini" data-nota="${p.id}">Informar nota</button><button class="bt sec mini" data-solta="${p.id}">Soltar</button>` : `<button class="bt mini" data-pega="${p.id}">Vou faturar</button>`}</div>`;
   const tab = (l, col, meio, fim) => l.length ? `<div class="scroll"><table><tr><th>Pedido</th><th>${col}</th><th></th></tr>${l.map(p => `<tr><td><b>${esc(p.numero)}</b><br>${esc(p.cliente)}<br><small>${esc(p.rota)}</small></td><td>${meio(p)}</td><td>${fim(p)}</td></tr>`).join("")}</table></div>` : `<p class="vazio">Nenhum agora.</p>`;
   const obs = p => p.obs ? `<span class="${p.alerta ? "alerta" : ""}">${esc(p.obs)}</span>` : "Sem observação";
+  const digitar = p => (p.situacao === "pesado" ? "<b>Pesado.</b> " + p.itens.filter(i => i.pesavel).map(i => `${esc(i.codigo)} ${esc(i.descricao)}: <b>${kgP(i.peso)} kg</b> (pedido ${kgP(i.qtd)}), ${esc(i.complemento || "sem complemento")}`).join("<br>") + (p.outros ? `<br><small>Mais ${plural(p.outros, "item", "itens")} sem pesagem</small>` : "") : "Sem pesagem") + (p.obs ? `<br><small>Observação: ${obs(p)}</small>` : "");
+  const porCarga = new Map(); for (const p of [...pes, ...livre]) { const c = cargaDe(p), k = c?.id || 0; if (!porCarga.has(k)) porCarga.set(k, { c, l: [] }); porCarga.get(k).l.push(p); }
+  const grupos = [...porCarga.values()].sort((a, b) => !a.c - !b.c || (a.c ? a.c.data.localeCompare(b.c.data) || a.c.id - b.c.id : 0)); for (const g of grupos) if (g.c) g.l.sort((a, b) => (cargaDe(a).ordem ?? 9999) - (cargaDe(b).ordem ?? 9999));
   tela.innerHTML = `<div class="pz fat"><h1>O que já pode ser faturado</h1><p class="sub" id="pz-lido">${pzLido()}</p>
     <div class="numeros"><div><b>${pes.length}</b><span>pesados</span></div><div><b>${livre.length}</b><span>sem pesagem, livres</span></div><div><b>${falta.length}</b><span>esperando pesagem</span></div><div><b>${seg.length}</b><span>com observação a conferir</span></div></div>
-    <h2>Pesados: digitar o peso e o complemento no K2</h2>${tab(pes, "Peso real", p => p.itens.filter(i => i.pesavel).map(i => `${esc(i.codigo)} ${esc(i.descricao)}: <b>${kgP(i.peso)} kg</b> (pedido ${kgP(i.qtd)}), ${esc(i.complemento || "sem complemento")}`).join("<br>") + (p.outros ? `<br><small>Mais ${plural(p.outros, "item", "itens")} sem pesagem</small>` : "") + (p.obs ? `<br><small>Observação: ${obs(p)}</small>` : ""), acoes)}
+    ${semNum.length ? `<h2>Já faturados no K2, falta o número da nota</h2>${tab(semNum.map(p => ({ ...p, numero: p.numero || "V" + p.id, rota: p.cidade || "" })), "Situação", () => "O Velis já mostra faturado", p => `<button class="bt mini" data-nota="${p.id}">Informar nota</button>`)}` : ""}
+    ${grupos.map(g => `<h2>${g.c ? `Carga de ${dataBR(g.c.data)} · ${esc(g.c.regiao || "")}` : "Sem carga ainda"}</h2>
+      ${!g.c ? `<p class="alerta">Monte a carga antes: a placa do caminhão vai na nota.</p>` : g.c.placa ? `<p class="placa-k2">Placa para a nota: <b>${esc(g.c.placa)}</b> · UF <b>SP</b>${g.c.motorista ? ` · ${esc(g.c.motorista)}` : ""}</p>` : `<p class="alerta">Carga sem veículo. Escolha no Romaneio antes de faturar: a placa vai na nota.</p>`}
+      ${tab(g.l, "O que digitar no K2", digitar, acoes)}`).join("") || `<h2>Prontos</h2><p class="vazio">Nenhum agora.</p>`}
     <h2>Sem pesagem, mas a observação pede conferência</h2>${tab(seg, "Observação", obs, p => `<button class="bt sec mini" data-conf="${p.id}">Já conferi</button>`)}
-    <h2>Sem pesagem, livres</h2>${tab(livre, "Observação", obs, acoes)}
     ${ult?.length ? `<h2>Últimas notas informadas</h2><div class="scroll"><table><tr><th>Pedido</th><th>Nota</th><th></th></tr>${ult.map(u => `<tr><td><b>${esc(u.pedidos_velis?.id_erp)}</b><br>${esc(u.pedidos_velis?.cliente_nome)}</td><td>${esc(u.nota_k2)}<br><small>${horaBR(u.faturado_em)}</small></td><td><button class="bt sec mini" data-desf="${u.pedido_id}">Desfazer</button></td></tr>`).join("")}</table></div>` : ""}</div>`;
   tela.firstElementChild.addEventListener("click", async e => { const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
-    if (d.nota) return formNota(PZ.ped.find(p => p.id === Number(d.nota)));
+    if (d.nota) { const p = PZ.ped.find(p => p.id === Number(d.nota)) || semNum.find(p => p.id === Number(d.nota)); return formNota(p, p && cargaDe(p)); }
     const [fn, args] = d.pega ? ["faturar_reservar", { p_pedido: Number(d.pega), p_reservar: true }] : d.solta ? ["faturar_reservar", { p_pedido: Number(d.solta), p_reservar: false }] : d.conf ? ["pesagem_liberar", { p_pedido: Number(d.conf) }] : d.desf ? ["faturar_desfazer_nota", { p_pedido: Number(d.desf) }] : [];
     if (!fn) return; b.disabled = true; const er = await chamarPz(fn, args); if (er) erroPz(er); await atualizarPz(); b.disabled = false; });
 }
-function formNota(p) {
+function formNota(p, c) {
   if (!p) return;
-  abrirModal(`<h2>Nota do pedido ${esc(p.numero)}</h2><p>${esc(p.cliente)}</p><form id="f-nota"><label for="nt-n">Número da nota no K2</label><input id="nt-n" inputmode="numeric" autocomplete="off" required><p class="pequeno">O pedido sai da lista. Isso só anota o número aqui: nada é emitido.</p><p class="erro" id="nt-m"></p><div class="fila"><button class="bt sec" type="button" id="nt-c">Cancelar</button><button class="bt">Salvar</button></div></form>`);
+  abrirModal(`<h2>Nota do pedido ${esc(p.numero)}</h2><p>${esc(p.cliente)}</p>${c?.placa ? `<p class="placa-k2">Placa na nota: <b>${esc(c.placa)}</b> · UF <b>SP</b></p>` : `<p class="alerta">Sem caminhão definido: a nota fica sem placa no app.</p>`}<form id="f-nota"><label for="nt-n">Número da nota no K2</label><input id="nt-n" inputmode="numeric" autocomplete="off" required><p class="pequeno">O pedido sai da lista. Isso só anota o número aqui: nada é emitido.</p><p class="erro" id="nt-m"></p><div class="fila"><button class="bt sec" type="button" id="nt-c">Cancelar</button><button class="bt">Salvar</button></div></form>`);
   $("#nt-n").focus(); $("#nt-c").addEventListener("click", fecharModal);
-  $("#f-nota").addEventListener("submit", async e => { e.preventDefault(); const er = await chamarPz("faturar_informar_nota", { p_pedido: p.id, p_nota: $("#nt-n").value }); if (er) { $("#nt-m").textContent = er.message; return; } fecharModal(); toast("Nota anotada."); atualizarPz(); });
+  $("#f-nota").addEventListener("submit", async e => { e.preventDefault(); const er = await chamarPz("fila_informar_nota", { p_pedido: p.id, p_nota: $("#nt-n").value }); if (er) { $("#nt-m").textContent = er.message; return; } fecharModal(); toast("Nota anotada. O número já vale no romaneio."); atualizarPz(); });
 }
 
 // ---------- Minha conta ----------
