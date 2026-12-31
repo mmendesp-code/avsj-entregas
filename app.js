@@ -3,6 +3,7 @@
 // Os dados ficam no Supabase, protegidos pelas regras de acesso do banco.
 {
 const sb = supabase.createClient(CONFIG.url, CONFIG.chave, { auth: { persistSession: true, autoRefreshToken: true } });
+const RAIZ = new URL(".", document.currentScript?.src || location.href).href; // o treino usa este mesmo arquivo, de outra pasta
 const $ = s => document.querySelector(s);
 const tela = $("#tela");
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -136,12 +137,20 @@ async function iniciar() {
   desenhar();
 }
 
+// ---------- Mapa dos entregadores (mapa.js; só onde a configuração liga) ----------
+let mapaMod = null;
+function carregarMapa() {
+  return mapaMod ||= new Promise((ok, no) => { const e = document.createElement("script"); e.src = RAIZ + "mapa.js"; e.onload = ok; e.onerror = () => { mapaMod = null; no(new Error("Não carregou o mapa. Confira a internet.")); }; document.head.append(e); })
+    .then(() => window.criarMapa({ sb, $, esc, tela, toast, comPrazo, eu: () => eu, aba: () => aba, raiz: RAIZ, treino: CONFIG.mapa.treino || null }));
+}
+const comMapa = l => CONFIG.mapa ? l.flatMap(a => a[0] === "tv" ? [a, ["mapa", "TV do mapa"]] : [a]) : l;
+
 function abasDoPapel() {
   if (eu.papel === "motorista") return [["rota", "Minha rota"]];
   if (eu.papel === "operador") return [["pesagem", "Pesagem"], ["tv", "TV do pátio"]];
-  if (eu.papel === "tv") return [["tv", "TV do pátio"]];
+  if (eu.papel === "tv") return comMapa([["tv", "TV do pátio"]]);
   if (eu.papel === "vendedor") return [["clientes", "Entregas"], ["avisos", "Avisos"], ["conta", "Minha conta"]];
-  return [["painel", "Painel"], ["importar", "Importar notas"], ["montar", "Montar carga"], ["rotas", "Rotas"], ["romaneio", "Romaneio"], ["pesagem", "Pesagem"], ["tv", "TV do pátio"], ["faturar", "Pode faturar"], ["pesos", "Veículos e pesos"], ["cargasteste", "Cargas (teste)"], ["avisos", "Avisos"], ["pessoas", "Pessoas"], ["conta", "Minha conta"]];
+  return comMapa([["painel", "Painel"], ["importar", "Importar notas"], ["montar", "Montar carga"], ["rotas", "Rotas"], ["romaneio", "Romaneio"], ["pesagem", "Pesagem"], ["tv", "TV do pátio"], ["faturar", "Pode faturar"], ["pesos", "Veículos e pesos"], ["cargasteste", "Cargas (teste)"], ["avisos", "Avisos"], ["pessoas", "Pessoas"], ["conta", "Minha conta"]]);
 }
 async function montarAbas() {
   let pend = 0;
@@ -160,8 +169,8 @@ function ouvirAvisos() {
 }
 
 function desenhar() {
-  const f = { rota: telaRota, avisos: telaAvisos, clientes: telaClientesVendedor, painel: telaPainel, romaneio: telaRomaneio, importar: telaImportar, montar: telaMontar, rotas: telaRotas, pesos: telaPesos, cargasteste: telaCargasTeste, pessoas: telaPessoas, conta: telaConta, pesagem: telaPesagem, tv: telaTv, faturar: telaFaturar }[aba];
-  document.body.classList.toggle("na-tv", aba === "tv");
+  const f = { rota: telaRota, avisos: telaAvisos, clientes: telaClientesVendedor, painel: telaPainel, romaneio: telaRomaneio, importar: telaImportar, montar: telaMontar, rotas: telaRotas, pesos: telaPesos, cargasteste: telaCargasTeste, pessoas: telaPessoas, conta: telaConta, pesagem: telaPesagem, tv: telaTv, faturar: telaFaturar, mapa: async () => (await carregarMapa()).tv() }[aba];
+  document.body.classList.toggle("na-tv", aba === "tv" || aba === "mapa");
   tela.innerHTML = `<p class="carregando">Carregando…</p>`;
   f().catch(e => { console.error(e); tela.innerHTML = `<p class="erro">Não consegui carregar: ${esc(e.message || e)}</p>`; });
 }
@@ -233,6 +242,7 @@ async function telaRota() {
     ${saida ? `<p class="pequeno">Saiu da empresa às <b>${horaBR(saida)}</b>. Ainda pode mudar a ordem, mas a mudança fica registrada para a logística.</p>`
       : `<div class="cartao"><p class="pequeno" style="margin-top:0">Acerte a ordem das paradas <b>antes de carregar</b> (a primeira entrega entra por último no caminhão). Use as setas ou escolha a posição. Quando sair, toque abaixo.</p><button class="bt" id="r-saiu">Saí da empresa</button></div>`}
     <div id="paradas">${paradas.map((p, i) => cartaoParada(p, i, paradas.length)).join("")}</div>`;
+  if (CONFIG.mapa && saida) carregarMapa().then(m => { if (aba === "rota" && telaRota.sel === sel.id && $("#paradas") && !$("#gps-cartao")) m.motorista({ carga: sel.id, saida, rota: sel.regiao || "" }); }).catch(e => console.warn(e));
   $("#sel-carga")?.addEventListener("change", e => { telaRota.sel = Number(e.target.value); desenhar(); });
   $("#r-saiu")?.addEventListener("click", async () => { if (!confirm("Confirmar que saiu da empresa agora? Depois disso a ordem ainda pode mudar, mas fica registrada.")) return;
     const f = lerFila().filter(x => !(x.tipo === "saida" && x.carga === sel.id)); f.push({ tipo: "saida", carga: sel.id, em: new Date().toISOString() }); gravarFila(f);
