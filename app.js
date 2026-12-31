@@ -47,7 +47,7 @@ async function enviarFila(quieto) {
   })();
   try { return await enviando; } finally { enviando = null; }
 }
-addEventListener("online", enviarFila);
+addEventListener("online", () => enviarFila()); // sem passar o evento: ele valia como "quieto" e a tela seguia dizendo "aguardando sinal"
 setInterval(() => { if (eu?.papel === "motorista" && aba === "rota" && navigator.onLine && $("#modal").hidden && !document.hidden) desenhar(); }, 120000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && eu?.papel === "motorista" && aba === "rota" && navigator.onLine && $("#modal").hidden) desenhar(); });
 setInterval(enviarFila, 60000);
