@@ -12,3 +12,11 @@ Os dados ficam no Supabase (projeto `avsj-operacao`, São Paulo), protegidos por
 Nada é gravado no Velis.
 
 `supabase.js` é a biblioteca @supabase/supabase-js 2.49.4 (licença MIT, ver `supabase-LICENSE.txt`).
+
+## Mapa dos entregadores (só no treino)
+
+Liga com `mapa` em `CONFIG` (`mapa: { treino: { real: "<placa do celular de verdade>", rotas: { "<placa>": "<percurso>" } } }`). Sem isso, nem a aba nem o GPS aparecem.
+
+- `mapa.js`: envio do GPS pelo celular do motorista e a TV do mapa. `supabase/sql/mapa_entregadores.sql`: tabelas e funções do banco (`mapa_treino.sql`, só no treino).
+- `mapa/mapa-base.json`: mapa da região desenhado por nós, sem serviço externo. Dados © OpenStreetMap contributors, via Overture Maps (ODbL). `mapa/gerar/` refaz o arquivo (ext.py, ext2.py, build.py, rotas.py, nesta ordem).
+- `mapa/leaflet.js`: Leaflet 1.9.4 (BSD-2, ver `mapa/leaflet-LICENSE.txt`).
