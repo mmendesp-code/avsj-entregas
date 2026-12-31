@@ -8,7 +8,8 @@ window.CONFIG = { url: "https://hffuzzqrevlimvlfcszg.supabase.co", chave: "sb_pu
 const PAPEIS = {
   gestor: { nome: "Gerente", onde: "Notebook", txt: "Monta a carga, libera a nota e acompanha as entregas." },
   tv: { nome: "TV do pátio", onde: "Tela extra", txt: "Pedidos para separar e pesar. Muda sozinha." },
-  operador: { nome: "Pesagem", onde: "Celular", txt: "O operador digita o peso da balança, confere a carga e a volta." },
+  operador: { nome: "Pesagem", onde: "Celular", txt: "O operador digita o peso da balança." },
+  conferente: { nome: "Conferente", onde: "Celular", txt: "Conta o que sobe no caminhão e o que volta." },
   motorista: { nome: "Motorista", onde: "Celular", txt: "Beto, com a placa TRA1A01." },
   vendedor: { nome: "Vendedor", onde: "Celular ou monitor", txt: "Malu acompanha os clientes dela, retira com o motorista e entrega." },
   mapa: { nome: "TV do mapa", onde: "Tela extra", txt: "Onde cada veículo está, pelo GPS do celular.", login: "tv" }
@@ -116,8 +117,9 @@ function pintarPainel(cli, est) {
       ${passo("Notebook", "No Gerente, em <b>Montar carga</b>, escolha a rota Cruzeiro, marque todas, ponha a <b>data de hoje</b> na viagem e crie a carga. No <b>Romaneio</b>, escolha a placa TRA1A01 e o motorista Beto.", "o peso da carga aparece contra a capacidade do Bongo.")}
       ${passo("Notebook", "Em <b>Pode faturar</b>, toque em Vou faturar e informe um número de nota qualquer, como 70001. Repita com números diferentes nos outros da carga.", "a placa aparece para a nota e o pedido sai da lista. Nenhuma nota é emitida.")}
       ${passo("Celular", "No <b>Motorista</b> (“trocar de tela”, no alto), veja a rota de Cruzeiro.", "não há botão de saída: aparece “Ainda não pode sair”, com o motivo. É a trava.")}
-      ${passo("Celular", "Volte à <b>Pesagem</b> e abra <b>Conferir carga</b>. Escolha Cruzeiro e toque em <b>Certo</b> produto a produto. Num deles, toque em <b>Não bate</b> e escreva menos do que a lista mostra. Toque também em “Tem produto que não está na lista”, registre um qualquer e depois diga que já tirou do caminhão. Conclua.", "a lista soma cada produto de todos os pedidos da carga, do jeito que a separação é feita. No fim, avisa que a logística precisa liberar a diferença.")}
-      ${passo("Notebook", "No Gerente, em <b>Romaneio</b>, veja o quadro “Saída travada”, escreva o motivo e toque em <b>Liberar a saída</b>.", "o quadro vira “Pronta para sair”, com nome, hora e motivo. No Motorista, toque em “Ver se já liberou” e o botão de saída aparece.")}
+      ${passo("Celular", "Abra o <b>Conferente</b> e escolha Cruzeiro. Conte cada produto e digite: caixas fechadas, ou o peso de cada etiqueta. Como as caixas são inventadas, veja as quantidades no Romaneio do Gerente. Num produto, digite errado de propósito.", "o app não mostra a quantidade do pedido. Se bater, fica verde; se não, diz “conte de novo”, sem dizer se falta ou sobra.")}
+      ${passo("Celular", "Toque em “Tem produto que não está na lista”, registre um qualquer e depois diga que já tirou do caminhão. Deixe um produto errado e conclua.", "o app avisa que a logística precisa liberar a diferença. O motorista da carga também pode conferir, em <b>Conferir carga</b>, se o conferente faltar; o nome de quem conferiu fica registrado.")}
+      ${passo("Notebook", "No Gerente, em <b>Romaneio</b>, veja o quadro “Saída travada”, que mostra quanto faltou ou sobrou. Escreva o motivo e toque em <b>Liberar a saída</b>.", "o quadro vira “Pronta para sair”, com nome, hora e motivo. No Motorista, toque em “Ver se já liberou” e o botão de saída aparece.")}
     </ol></details>
     <details class="cartao" ${est.fase === "entrega" ? "open" : ""}><summary><b>Parte 2: entrega</b></summary><p class="pequeno">Continue a carga da parte 1 ou use “Zerar e pular para a entrega”, que já deixa a carga conferida. O celular pede a localização: pode negar, o teste segue igual.</p><ol>
       ${passo("Celular", "No alto da tela, toque em “trocar de tela” e abra o <b>Motorista</b>, ou leia o QR dele.", "aparece a carga de Cruzeiro, com 6 paradas.")}
@@ -129,7 +131,7 @@ function pintarPainel(cli, est) {
       ${passo("Celular", "Na quinta, toque em <b>Retornar</b> e, depois, em Entregue.", "a parada continua na rota até ser resolvida.")}
       ${passo("Notebook", "No Gerente, toque em <b>Painel</b>. Ele só se atualiza quando você toca de novo.", "percentual entregue, o que não foi entregue e os motivos.")}
       ${passo("Celular", "No Motorista, deixe a última parada sem marcar e toque em <b>Cheguei na empresa</b>.", "o app avisa que falta uma parada e registra a hora da chegada.")}
-      ${passo("Celular", "Na <b>Pesagem</b>, abra <b>Volta</b>. Confira a nota não entregue e a parcial: mude uma quantidade, como se tivesse voltado menos.", "a diferença entre o que o motorista informou e o que voltou aparece em vermelho.")}
+      ${passo("Celular", "No <b>Conferente</b>, abra <b>Volta</b>. Confira a nota não entregue e a parcial: mude uma quantidade, como se tivesse voltado menos.", "a diferença entre o que o motorista informou e o que voltou aparece em vermelho.")}
       ${passo("Notebook", "No Gerente, em <b>Volta</b>, marque a parada esquecida como <b>Foi entregue</b>. Escolha <b>Entregar de novo</b> para uma nota e <b>Devolver</b> para a outra. Depois toque em <b>Fechar a viagem</b>.", "a primeira volta para Montar carga com a etiqueta “entregar de novo”. A outra fica em “Para acertar no K2” até você marcar. O botão de fechar só libera quando toda nota tem destino.")}
     </ol></details>
     <details class="cartao"><summary><b>Parte 3: mapa dos entregadores</b></summary><p class="pequeno">Precisa da carga de Cruzeiro pronta (parte 2). Os outros três veículos andam sozinhos, 4 vezes mais rápido que o normal, marcados como “simulado”.</p><ol>
