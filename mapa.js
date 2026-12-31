@@ -18,7 +18,7 @@ window.criarMapa = ({ sb, $, esc, tela, toast, comPrazo, eu, aba, raiz, treino }
 
   // ---------- Celular do motorista ----------
   const G = { carga: null, saida: null, rota: "", relogio: null, vigia: null, trava: null, ultimo: null, mandado: null, enviando: false, erro: "", sim: false, simIni: 0, em: null, falta: "" };
-  const K = () => "gps_v1:" + eu().id, KF = () => "gps_fila_v1:" + eu().id, KA = () => "gps_aceite_v1:" + eu().id; // KA: quando a pessoa leu o aviso neste celular (vale para as próximas saídas)
+  const K = () => "gps_v1:" + eu().id, KF = () => "gps_fila_v1:" + eu().id, KA = () => "gps_aceite_v2:" + eu().id; // KA: quando a pessoa leu o aviso neste celular (vale para as próximas saídas)
   const aceitou = () => !!ler(KA(), null);
   const IPHONE = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   const estado = () => ler(K(), {}); // { carga, sim, fim: { cargaId: hora } }
@@ -49,7 +49,14 @@ window.criarMapa = ({ sb, $, esc, tela, toast, comPrazo, eu, aba, raiz, treino }
       if (f.length > 800) f = f.filter((_, i) => i % 2 || i > f.length - 50); // muito tempo sem sinal: afina o rastro antigo
       guardar(KF(), f); G.mandado = { ...u, guardado: Date.now() };
     }
+    if (u) vigiarParada(u);
     enviar();
+  }
+  // Há quanto tempo o veículo está no mesmo lugar (100 m): quem decide se pergunta o motivo é a tela da rota (CONFIG.tempos)
+  function vigiarParada(u) {
+    const e = estado(); let a = e.lugar; if (u.prec > 300) return;
+    if (!a || a.carga !== G.carga || metros(a, u) > Math.max(100, Math.min(u.prec, 200))) { a = e.lugar = { carga: G.carga, lat: u.lat, lng: u.lng, desde: u.em }; guardar(K(), e); }
+    dispatchEvent(new CustomEvent("gps-parado", { detail: { carga: G.carga, desde: a.desde } }));
   }
   async function enviar() {
     if (G.enviando || !eu() || !navigator.onLine) return pintarCartao();
@@ -82,7 +89,7 @@ window.criarMapa = ({ sb, $, esc, tela, toast, comPrazo, eu, aba, raiz, treino }
     if (e.fim?.[G.carga] || vencida()) { d.innerHTML = `<p class="pequeno">Localização <b>desligada</b>: rota encerrada.${fila ? " Faltam posições para enviar; elas vão quando houver sinal." : ""}</p>`; return; }
     d.className = "cartao"; const fim = CONFIG.etapas ? "" : `<button class="bt sec" id="gps-fim">Cheguei na empresa (desligar)</button>`; // com as etapas, a chegada é um botão da rota
     if (!ligado && !aceitou()) { d.innerHTML = `<h3 style="margin-top:0">Localização durante a rota</h3>
-      <p class="pequeno">Se você ligar, a empresa vê no mapa onde o <b>veículo</b> está, para organizar as entregas. Vale só entre a saída da empresa e o toque em <b>Cheguei na empresa</b> (ou no máximo ${HORAS} horas). As posições são apagadas depois de 24 horas. Este aviso aparece só na primeira vez: nas próximas saídas, a localização liga sozinha neste celular. As entregas funcionam do mesmo jeito se você não ligar.</p>
+      <p class="pequeno">Se você ligar, a empresa vê no mapa onde o <b>veículo</b> está, para organizar as entregas. Vale só entre a saída da empresa e o toque em <b>Cheguei na empresa</b> (ou no máximo ${HORAS} horas). As posições são apagadas em até 24 horas.${CONFIG.tempos ? " Fica guardado por mais tempo só um resumo de onde e por quanto tempo o veículo ficou parado, para conferir com as paradas que você registra." : ""} Este aviso aparece só na primeira vez: nas próximas saídas, a localização liga sozinha neste celular. As entregas funcionam do mesmo jeito se você não ligar.</p>
       <div class="fila"><button class="bt" id="gps-liga">Entendi, ligar localização</button>${treino ? `<button class="bt sec" id="gps-sim">Treino: fingir que estou rodando</button>` : ""}</div>`;
     } else if (G.falta) { d.innerHTML = `<p style="margin-top:0"><b class="erro">${esc(G.erro)}</b> A empresa não está vendo o veículo no mapa.</p><p class="pequeno">${COMO[G.falta]}</p>
       <div class="fila"><button class="bt" id="gps-denovo">Já liguei, conferir de novo</button>${fim}</div>`;

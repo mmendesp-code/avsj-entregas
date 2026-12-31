@@ -1,5 +1,6 @@
 -- Mapa dos entregadores: posição do celular do motorista SÓ entre "Saí da empresa" e "Cheguei na empresa".
--- Ninguém lê a tabela direto; tudo passa pelas funções, que conferem o papel. Apaga sozinho depois de 24 h.
+-- Ninguém lê a tabela direto; tudo passa pelas funções, que conferem o papel. Apaga sozinho 24 h depois da saída.
+-- Rodar junto com tempo_parado.sql (logo depois), que guarda o resumo das paradas antes de apagar.
 create table if not exists public.posicoes (
   id bigint generated always as identity primary key,
   carga_id bigint not null references public.cargas(id) on delete cascade,
@@ -35,9 +36,9 @@ begin
   select p_carga, x.em, x.lat, x.lng, x.prec, x.vel, coalesce(x.sim, false)
   from jsonb_to_recordset(p_pontos) as x(em timestamptz, lat float8, lng float8, prec real, vel real, sim boolean)
   where x.em between c.saiu_em - interval '1 minute' and least(now() + interval '2 minutes', c.saiu_em + interval '14 hours', coalesce(v_fim, 'infinity'))
-    and x.em > now() - interval '24 hours'
+    and c.saiu_em > now() - interval '24 hours'
   on conflict (carga_id, em) do nothing;
-  delete from public.posicoes where em < now() - interval '24 hours';
+  perform privado.posicoes_limpar();
   if v_fim is not null then return jsonb_build_object('ligado', false, 'motivo', 'encerrada'); end if;
   if now() >= c.saiu_em + interval '14 hours' then return jsonb_build_object('ligado', false, 'motivo', 'prazo'); end if;
   return jsonb_build_object('ligado', true);
@@ -57,7 +58,7 @@ create or replace function public.posicoes_mapa() returns jsonb
 language plpgsql security definer set search_path to '' as $$
 begin
   perform privado.exigir_papel('gestor', 'logistica', 'tv');
-  delete from public.posicoes where em < now() - interval '24 hours';
+  perform privado.posicoes_limpar();
   return jsonb_build_object('agora', now(), 'veiculos', coalesce((
     select jsonb_agg(jsonb_build_object('carga', c.id, 'placa', coalesce(c.placa, ''), 'rota', coalesce(r.nome, c.regiao, ''), 'saiu_em', c.saiu_em,
       'paradas', (select count(distinct coalesce(e.cliente_id::text, 'n' || e.id)) from public.entregas e where e.carga_id = c.id),

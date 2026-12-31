@@ -150,6 +150,7 @@ function carregarMapa() {
   return mapaMod ||= new Promise((ok, no) => { const e = document.createElement("script"); e.src = RAIZ + "mapa.js"; e.onload = ok; e.onerror = () => { mapaMod = null; no(new Error("Não carregou o mapa. Confira a internet.")); }; document.head.append(e); })
     .then(() => window.criarMapa({ sb, $, esc, tela, toast, comPrazo, eu: () => eu, aba: () => aba, raiz: RAIZ, treino: CONFIG.mapa.treino || null }));
 }
+const comTempos = l => CONFIG.tempos && eu.papel === "gestor" ? l.flatMap(a => a[0] === "romaneio" ? [a, ["tempos", "Tempo parado"]] : [a]) : l;
 const comMapa = l => CONFIG.mapa?.primeiro ? [["mapa", "TV do mapa"], ...l] : CONFIG.mapa ? l.flatMap(a => a[0] === "tv" ? [a, ["mapa", "TV do mapa"]] : [a]) : l;
 
 function abasDoPapel() {
@@ -158,7 +159,7 @@ function abasDoPapel() {
   if (eu.papel === "conferente") return [["carregar", "Conferir carga"], ["volta", "Volta"]];
   if (eu.papel === "tv") return comMapa([["tv", "TV do pátio"]]);
   if (eu.papel === "vendedor") return [...(CONFIG.retirada ? [["hoje", "Acompanhar"], ["clientes", "Histórico"]] : [["clientes", "Entregas"]]), ["avisos", "Avisos"], ["conta", "Minha conta"]];
-  return comMapa([["painel", "Painel"], ["importar", "Importar notas"], ["montar", "Montar carga"], ["rotas", "Rotas"], ["romaneio", "Romaneio"], ["pesagem", "Pesagem"], ["tv", "TV do pátio"], ["faturar", "Pode faturar"], ...(CONFIG.etapas ? [["carregar", "Conferir carga"], ["volta", "Volta"]] : []), ["pesos", "Veículos e pesos"], ...(eu.papel === "gestor" ? [["custos", "Custos"]] : []), ["cargasteste", "Cargas (teste)"], ["avisos", "Avisos"], ["pessoas", "Pessoas"], ["conta", "Minha conta"]]);
+  return comTempos(comMapa([["painel", "Painel"], ["importar", "Importar notas"], ["montar", "Montar carga"], ["rotas", "Rotas"], ["romaneio", "Romaneio"], ["pesagem", "Pesagem"], ["tv", "TV do pátio"], ["faturar", "Pode faturar"], ...(CONFIG.etapas ? [["carregar", "Conferir carga"], ["volta", "Volta"]] : []), ["pesos", "Veículos e pesos"], ...(eu.papel === "gestor" ? [["custos", "Custos"]] : []), ["cargasteste", "Cargas (teste)"], ["avisos", "Avisos"], ["pessoas", "Pessoas"], ["conta", "Minha conta"]]));
 }
 async function montarAbas() {
   let pend = 0;
@@ -177,7 +178,7 @@ function ouvirAvisos() {
 }
 
 function desenhar() {
-  const f = { rota: telaRota, hoje: telaVendedor, avisos: telaAvisos, clientes: telaClientesVendedor, painel: telaPainel, romaneio: telaRomaneio, importar: telaImportar, montar: telaMontar, rotas: telaRotas, pesos: telaPesos, custos: telaCustos, cargasteste: telaCargasTeste, pessoas: telaPessoas, conta: telaConta, pesagem: telaPesagem, tv: telaTv, faturar: telaFaturar, carregar: telaCarregar, volta: telaVolta, mapa: async () => (await carregarMapa()).tv() }[aba];
+  const f = { rota: telaRota, hoje: telaVendedor, avisos: telaAvisos, clientes: telaClientesVendedor, painel: telaPainel, romaneio: telaRomaneio, importar: telaImportar, montar: telaMontar, rotas: telaRotas, pesos: telaPesos, custos: telaCustos, cargasteste: telaCargasTeste, pessoas: telaPessoas, conta: telaConta, pesagem: telaPesagem, tv: telaTv, faturar: telaFaturar, carregar: telaCarregar, volta: telaVolta, tempos: telaTempos, mapa: async () => (await carregarMapa()).tv() }[aba];
   document.body.classList.toggle("na-tv", aba === "tv" || aba === "mapa"); document.body.classList.toggle("largo", aba === "hoje");
   // a rota já aberta fica na tela até a nova chegar: apagar antes fazia o celular voltar ao topo a cada marcação
   if (!(aba === "rota" && $("#paradas") || aba === "hoje" && $("#vd"))) tela.innerHTML = `<p class="carregando">Carregando…</p>`;
@@ -197,14 +198,15 @@ async function baixarRota() {
     if (r.error) throw r.error; entregas = r.data || [];
   }
   const situ = CONFIG.etapas && cargas?.length ? await rpcDados("carga_situacao", { p_ids: cargas.map(c => c.id) }) : null;
-  const pacote = { em: new Date().toISOString(), cargas: cargas || [], entregas, situ };
+  const regs = CONFIG.tempos && cargas?.length ? (await comPrazo(sb.from("paradas_rota").select("id,carga_id,tipo,entregas,inicio,fim,desfeita_em").in("carga_id", cargas.map(c => c.id)), 10000)).data || [] : [];
+  const pacote = { em: new Date().toISOString(), cargas: cargas || [], entregas, situ, regs };
   try { localStorage.setItem(ROTA_CACHE(), JSON.stringify(pacote)); } catch { /* sem espaço: segue só com a memória */ }
   return pacote;
 }
 function aplicarFila(entregas) {
   const porId = new Map(entregas.map(e => [e.id, e]));
   for (const it of lerFila()) {
-    if (it.tipo === "saida" || it.tipo === "chegada" || it.por) continue;
+    if (["saida", "chegada", "parada"].includes(it.tipo) || it.por) continue;
     if (it.tipo === "ordem") { for (const u of it.ups) if (porId.has(u.id)) porId.get(u.id).ordem = u.ordem; continue; }
     for (const id of it.ids) { const e = porId.get(id); if (!e) continue;
       Object.assign(e, { status: it.status, marcado_em: it.em, motivo_id: it.motivo_id, observacao: it.observacao, devolucao: it.dev?.[id] ?? null, peso_devolvido_kg: it.dev?.[id] ? somaDev(it.dev[id]) : null, _naFila: true }); }
@@ -243,10 +245,11 @@ async function telaRota() {
   const paradas = agruparParadas(ents);
   const feitas = paradas.filter(p => ["entregue", "nao_entregue", "parcial", "com_vendedor"].includes(p.status)).length;
   const voltar = paradas.filter(p => p.status === "retornar").length;
-  const pendFila = fila.filter(f => !["ordem", "saida", "chegada"].includes(f.tipo)).length;
+  const pendFila = fila.filter(f => !["ordem", "saida", "chegada", "parada"].includes(f.tipo)).length;
   const saida = sel.saiu_em || fila.find(f => f.tipo === "saida" && f.carga === sel.id)?.em || null;
   const etapa = CONFIG.etapas ? pacote.situ?.[sel.id] || { travas: [] } : null, travas = etapa?.travas || [];
   const chegou = etapa && (sel.chegou_em || fila.find(f => f.tipo === "chegada" && f.carga === sel.id)?.em), fechada = etapa && sel.fechada_em;
+  const tp = CONFIG.tempos && saida && !chegou && !fechada ? TP.abrir(sel, paradas, pacote.regs || [], saida) : TP.fechar();
   tela.innerHTML = `
     <div class="fila"><h1 style="flex:3">Rota de ${dataBR(sel.data)}</h1>
       ${cargas.length > 1 ? `<select id="sel-carga" aria-label="Escolher carga" style="flex:1">${cargas.map(c => `<option value="${c.id}" ${c.id === sel.id ? "selected" : ""}>${dataBR(c.data)} ${esc(c.placa || "")}</option>`).join("")}</select>` : ""}</div>
@@ -256,7 +259,9 @@ async function telaRota() {
     ${saida ? `<p class="pequeno">Saiu da empresa às <b>${horaBR(saida)}</b>. Ainda pode mudar a ordem, mas a mudança fica registrada para a logística.</p>`
       : `<div class="cartao"><p class="pequeno" style="margin-top:0">Acerte a ordem das paradas <b>antes de carregar</b> (a primeira entrega entra por último no caminhão). Use as setas ou escolha a posição. Quando sair, toque abaixo.</p>${travas.length ? `<p class="erro"><b>Ainda não pode sair:</b></p><ul class="travas">${travas.map(t => `<li>${esc(t.texto)}</li>`).join("")}</ul><p class="pequeno">Resolva, ou peça para a logística liberar.</p><div class="fila">${travas.some(t => ["conferencia", "contagem"].includes(t.chave)) ? `<button class="bt" id="r-conf">Conferir a carga</button>` : ""}<button class="bt sec" id="r-atu">Ver se já liberou</button></div>` : `${etapa?.liberacao ? `<p class="pequeno">Liberada por <b>${esc(etapa.liberacao.nome)}</b>: ${esc(etapa.liberacao.motivo)}.</p>` : ""}<button class="bt" id="r-saiu">Saí da empresa</button>`}</div>`}
     ${etapa && saida ? fechada ? `<p><b>Viagem fechada</b> em ${horaBR(sel.fechada_em)}.</p>` : chegou ? `<p><b>Você chegou na empresa às ${horaBR(chegou)}.</b> ${paradas.length - feitas ? "Marque as paradas que faltam. " : ""}Entregue o que voltou para conferência.</p>` : `<div class="cartao">${feitas === paradas.length ? `<p style="margin-top:0"><b>Todas as paradas resolvidas.</b></p>` : ""}<button class="bt ${feitas === paradas.length ? "" : "sec"}" id="r-chegou">Cheguei na empresa</button></div>` : ""}
-    <div id="paradas">${paradas.map((p, i) => cartaoParada(p, i, paradas.length, fechada)).join("")}</div>`;
+    ${tp ? `<div id="outra-parada"></div>` : ""}
+    <div id="paradas">${paradas.map((p, i) => cartaoParada(p, i, paradas.length, fechada, tp)).join("")}</div>`;
+  if (tp) TP.pintar();
   const mapa = CONFIG.mapa && saida && !chegou && !fechada && carregarMapa().then(m => { if (aba === "rota" && telaRota.sel === sel.id && $("#paradas") && !$("#gps-cartao")) m.motorista({ carga: sel.id, saida, rota: sel.regiao || "" }); }).catch(e => console.warn(e));
   const de = telaRota.marcou; telaRota.marcou = null;
   if (de || (primeira && saida && feitas + voltar)) { // marcou uma parada, ou reabriu o app no meio da rota: para na próxima entrega
@@ -303,7 +308,7 @@ function agruparParadas(ents) {
   return ps;
 }
 function enderecoTexto(c) { return [c.endereco, c.bairro, c.cidade && `${c.cidade}/${c.uf || ""}`].filter(Boolean).join(" · "); }
-function cartaoParada(p, i, n, fechada) {
+function cartaoParada(p, i, n, fechada, tp) {
   const c = p.cliente, naFila = p.entregas.some(e => e._naFila);
   const mapa = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent([c.endereco, c.bairro, c.cidade, c.uf].filter(Boolean).join(", "));
   const doVend = p.entregas.filter(e => e.retirada_em), minhas = p.entregas.filter(e => !e.retirada_em); // o que o vendedor levou sai da mão do motorista
@@ -321,6 +326,7 @@ function cartaoParada(p, i, n, fechada) {
     ${p.entregas.filter(e => e.devolucao?.length).map(e => `<p class="pequeno"><b>${esc(docEnt(e))}</b> · ${esc(textoDevolucao(e, true))}</p>`).join("")}
     ${naFila ? `<p class="pequeno">Guardado no celular: vai ser enviado quando tiver sinal.</p>` : ""}
     ${!minhas.length || fechada ? "" : `${p.status !== "pendente" ? `<p class="pequeno">Para corrigir, toque na opção certa.</p>` : ""}
+    ${tp ? TP.linhaCliente(p, i) : ""}
     <div class="fila" style="margin-top:10px">
       <button class="bt ok" data-acao="entregue" data-i="${i}">Entregue</button>
       <button class="bt ret" data-acao="retornar" data-i="${i}">Retornar</button>
@@ -343,6 +349,8 @@ async function acaoParada(acao, p, paradas, i, pos) {
     travarRota(); await enviarFila(true); return desenhar();
   }
   p = { ...p, entregas: p.entregas.filter(e => !e.retirada_em) }; if (!p.entregas.length) return;
+  if (acao === "cheguei") return TP.cheguei(p);
+  if (acao === "naocheguei") return TP.desfazer(p);
   if (acao === "entregue") {
     if (p.status === "entregue") { toast("Já está como entregue."); return; }
     travarRota(); const gps = await pegarGPS();
@@ -464,6 +472,10 @@ async function gravarParada(item) {
     const { error } = await comPrazo(sb.from("cargas").update({ saiu_em: item.em, saiu_por: eu.id }).eq("id", item.carga).is("saiu_em", null), 15000);
     if (error) throw error; return;
   }
+  if (item.tipo === "parada") {
+    const { error } = await comPrazo(sb.rpc("parada_registrar", { p: item.p }), 15000);
+    if (error) throw recusaEtapa(error); return;
+  }
   if (item.tipo === "ordem") {
     const rs = await comPrazo(Promise.all(item.ups.map(u => sb.from("entregas").update({ ordem: u.ordem }).eq("id", u.id))), 20000);
     const er = rs.find(r => r.error); if (er) throw er.error; return;
@@ -493,6 +505,109 @@ async function salvarParada(item) {
   const enviadas = await enviarFila(true);
   if (recusada?.em !== item.em) toast(enviadas ? NOME_STATUS[item.status] + " registrado." : "Sem sinal: ficou guardado no celular e vai ser enviado sozinho quando tiver sinal.", enviadas ? 3500 : 6000);
   desenhar();
+}
+
+// ---------- Tempo parado (só onde CONFIG.tempos liga) ----------
+// No cliente: de "Cheguei no cliente" até a marcação da entrega. Fora dele: de "Outra parada" até "Voltei à rota". O GPS só confere e pergunta.
+const MOT_PARADA = { almoco: "Almoço", abastecimento: "Abastecimento", descanso: "Descanso", transito: "Trânsito ou estrada", veiculo: "Problema no veículo", posto_fiscal: "Posto fiscal", outro: "Outro motivo" };
+const horaCurta = s => new Date(s).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+const durTxt = m => m < 60 ? `${Math.round(m)} min` : `${Math.floor(Math.round(m) / 60)} h ${String(Math.round(m) % 60).padStart(2, "0")} min`;
+const TP = {
+  carga: null, paradas: [], regs: [], saida: null, pergunta: null,
+  fechar() { TP.carga = null; TP.pergunta = null; return false; },
+  abrir(sel, paradas, regs, saida) {
+    const m = new Map(regs.filter(r => r.carga_id === sel.id).map(r => [r.id, { ...r }]));
+    for (const { tipo, p } of lerFila()) if (tipo === "parada" && p.carga === sel.id) { const a = m.get(p.id) || {}; m.set(p.id, { ...a, id: p.id, tipo: p.tipo, entregas: p.entregas || [], inicio: p.inicio, fim: a.fim || p.fim || null, desfeita_em: p.desfeita || a.desfeita_em }); }
+    Object.assign(TP, { carga: sel.id, paradas, saida, regs: [...m.values()].filter(r => !r.desfeita_em).sort((a, b) => Date.parse(a.inicio) - Date.parse(b.inicio)) });
+    return true;
+  },
+  marca: r => Math.max(0, ...TP.paradas.flatMap(p => p.entregas).filter(e => r.entregas.includes(e.id) && e.marcado_em).map(e => Date.parse(e.marcado_em)).filter(t => t >= Date.parse(r.inicio))),
+  // o último registro sem fim; um registro posterior já mostra que o anterior acabou, mesmo sem hora
+  aberta() { const r = TP.regs[TP.regs.length - 1]; if (!r) return null; const t = Date.parse(r.inicio);
+    return r.tipo === "cliente" ? (TP.marca(r) ? null : r) : r.fim || TP.paradas.some(p => p.entregas.some(e => e.marcado_em && Date.parse(e.marcado_em) > t)) ? null : r; },
+  doCliente(p) { const a = TP.aberta(); return a?.tipo === "cliente" && p.entregas.some(e => a.entregas.includes(e.id)) ? a : null; },
+  linhaCliente(p, i) {
+    const a = TP.doCliente(p);
+    if (a) return `<p style="margin:8px 0 0"><b>No cliente desde ${horaCurta(a.inicio)}.</b> Marque o resultado na hora de sair. <button class="link" data-acao="naocheguei" data-i="${i}">Toquei errado</button></p>`;
+    return p.status === "pendente" || p.status === "retornar" ? `<button class="bt" data-acao="cheguei" data-i="${i}" style="width:100%;margin-top:10px">Cheguei no cliente</button>` : "";
+  },
+  async mandar(p, msg) { const f = lerFila(); f.push({ tipo: "parada", em: new Date().toISOString(), p: { carga: TP.carga, ...p } }); gravarFila(f); recusada = null; const em = f[f.length - 1].em; travarRota(); await enviarFila(true); if (recusada?.em !== em) toast(msg); desenhar(); },
+  cheguei(p) { return TP.mandar({ id: crypto.randomUUID(), tipo: "cliente", entregas: p.entregas.map(e => e.id), inicio: new Date().toISOString() }, "Chegada registrada. Marque o resultado na hora de sair."); },
+  desfazer(p) { const a = TP.doCliente(p); if (a) return TP.mandar({ id: a.id, tipo: "cliente", entregas: a.entregas, inicio: a.inicio, desfeita: true }, "Chegada desfeita."); },
+  // o mapa avisa quando o GPS vê o veículo no mesmo lugar há bastante tempo; só pergunta se nada explica a parada
+  parado(d) {
+    if (d.carga !== TP.carga || TP.aberta()) return TP.limparPergunta();
+    const ult = Math.max(Date.parse(TP.saida), ...TP.regs.flatMap(r => [Date.parse(r.fim || r.inicio), TP.marca(r)]), ...TP.paradas.flatMap(p => p.entregas).map(e => Date.parse(e.marcado_em) || 0)), desde = Math.max(ult, d.desde);
+    if (Date.now() - desde < CONFIG.tempos.perguntar * 60000 || desde <= Number(localStorage.getItem("parada_vista_v1:" + eu.id) || 0)) return TP.limparPergunta();
+    if (TP.pergunta === desde) return; TP.pergunta = desde; TP.pintar(); toast("O veículo está parado há um tempo. Qual o motivo?", 6000); navigator.vibrate?.(300);
+  },
+  limparPergunta() { if (TP.pergunta) { TP.pergunta = null; TP.pintar(); } },
+  pintar() {
+    const d = $("#outra-parada"); if (!d) return; const a = TP.aberta();
+    if (a && a.tipo !== "cliente") { d.innerHTML = `<div class="cartao"><p style="margin-top:0"><b>${MOT_PARADA[a.tipo]}</b> desde ${horaCurta(a.inicio)}.</p><div class="fila"><button class="bt" id="tp-voltei">${a.tipo === "almoco" ? "Voltei do almoço" : "Voltei à rota"}</button><button class="bt sec" id="tp-errado">Toquei errado</button></div></div>`;
+      const base = { id: a.id, tipo: a.tipo, inicio: a.inicio };
+      $("#tp-voltei").addEventListener("click", () => TP.mandar({ ...base, fim: new Date(Math.max(Date.now(), Date.parse(a.inicio))).toISOString() }, a.tipo === "almoco" ? "Volta do almoço registrada." : "Boa viagem!"));
+      $("#tp-errado").addEventListener("click", () => TP.mandar({ ...base, desfeita: true }, "Parada desfeita.")); return; }
+    if (a) { d.innerHTML = ""; return; }
+    if (TP.pergunta) { d.innerHTML = `<div class="cartao"><p style="margin-top:0"><b>O veículo está no mesmo lugar desde ${horaCurta(TP.pergunta)}.</b> Qual o motivo da parada?</p><div class="fila"><button class="bt" id="tp-abre">Dizer o motivo</button><button class="bt sec" id="tp-nao">Não estou parado</button></div><p class="pequeno" style="margin-bottom:0">Se está num cliente, toque em <b>Cheguei no cliente</b> na lista.</p></div>`;
+      $("#tp-nao").addEventListener("click", () => { localStorage.setItem("parada_vista_v1:" + eu.id, String(TP.pergunta)); TP.limparPergunta(); }); }
+    else { d.innerHTML = `<div class="fila" style="margin:0 0 12px">${TP.regs.some(r => r.tipo === "almoco" && r.fim) ? "" : `<button class="bt sec" id="tp-almoco">Saí para almoçar</button>`}<button class="bt sec" id="tp-abre">Outra parada</button></div>`; // o almoço não é obrigatório (Marcelo, 31/12): sem lembrete, cobrança nem trava
+      $("#tp-almoco")?.addEventListener("click", () => TP.mandar({ id: crypto.randomUUID(), tipo: "almoco", inicio: new Date().toISOString() }, "Bom almoço!")); }
+    $("#tp-abre").addEventListener("click", TP.escolher);
+  },
+  escolher() {
+    const desde = TP.pergunta;
+    abrirModal(`<h2>Outra parada</h2><p class="pequeno">${desde ? `Conta desde ${horaCurta(desde)}.` : "Conta a partir de agora."} Quando sair, toque em <b>Voltei à rota</b>.</p>
+      <div class="motivos-parada">${Object.entries(MOT_PARADA).filter(([k]) => desde || k !== "almoco").map(([k, n]) => `<button class="bt sec" data-mp="${k}">${n}</button>`).join("")}</div>
+      <form id="f-mp" hidden><label for="mp-obs">Qual?</label><input id="mp-obs" maxlength="200" required><button class="bt" style="width:100%;margin-top:10px">Registrar parada</button></form>
+      <div class="fila" style="margin-top:10px"><button class="bt sec" id="mp-canc">Cancelar</button></div>`);
+    const ir = (tipo, obs) => { fecharModal(); TP.pergunta = null; TP.mandar({ id: crypto.randomUUID(), tipo, obs, inicio: new Date(desde || Date.now()).toISOString(), origem: desde ? "pergunta" : "toque" }, "Parada registrada."); };
+    $("#mp-canc").addEventListener("click", fecharModal);
+    document.querySelectorAll("[data-mp]").forEach(b => b.addEventListener("click", () => { if (b.dataset.mp !== "outro") return ir(b.dataset.mp); $("#f-mp").hidden = false; $("#mp-obs").focus(); }));
+    $("#f-mp").addEventListener("submit", e => { e.preventDefault(); const t = $("#mp-obs").value.trim(); if (t) ir("outro", t); });
+  }
+};
+addEventListener("gps-parado", e => { if (CONFIG.tempos && aba === "rota" && $("#outra-parada")) TP.parado(e.detail); });
+
+// Junta o que o motorista registrou com o que o GPS viu. O GPS nunca muda a hora registrada: só aponta diferença e parada sem registro.
+function linhasTempos(v) {
+  const ms = Date.parse, min = (a, b) => (b - a) / 60000, junto = (g, a, b) => ms(g.de) < b && ms(g.ate) > a, gps = (v.gps?.paradas || []).map(g => ({ ...g })), l = [];
+  const evs = [...v.paradas.map(p => ms(p.inicio)), ...v.sem_chegada.map(m => ms(m.marcou_em)), v.chegou_em && ms(v.chegou_em)].filter(Boolean);
+  for (const p of v.paradas) {
+    const a = ms(p.inicio), prox = evs.filter(t => t > a).sort((x, y) => x - y)[0], b = p.fim ? ms(p.fim) : null, aberta = !b && !prox, ate = b || prox || ms(v.agora);
+    const meus = gps.filter(g => junto(g, a, ate)); meus.forEach(g => g.usado = true); const notas = [];
+    const ini = Math.min(...meus.map(g => ms(g.de))), fim = Math.max(...meus.map(g => ms(g.ate)));
+    if (meus.length && min(ini, a) > 5) notas.push(`o GPS já via o veículo parado aí às ${horaCurta(ini)}`);
+    if (meus.length && b && min(b, fim) > 5) notas.push(`o GPS viu o veículo parado aí até ${horaCurta(fim)}, ${durTxt(min(b, fim))} depois ${p.tipo === "cliente" ? "da marcação" : "do toque"}`);
+    if (p.origem === "pergunta") notas.push("motivo informado quando o app perguntou; início visto pelo GPS");
+    l.push({ a, b, cliente: p.tipo === "cliente", almoco: p.tipo === "almoco", nome: p.tipo === "cliente" ? p.cliente || "Cliente" : MOT_PARADA[p.tipo] + (p.obs ? ": " + p.obs : ""), cidade: p.cidade, status: p.status, notas,
+      min: b ? min(a, b) : null, txt: b ? durTxt(min(a, b)) : aberta ? "em andamento" : p.tipo === "cliente" ? "sem hora de saída" : "sem hora de volta" });
+  }
+  for (const m of v.sem_chegada) { const t = ms(m.marcou_em), g = gps.find(g => ms(g.de) - 12e4 <= t && ms(g.ate) + 12e4 >= t); if (g) g.usado = true;
+    l.push({ a: t, b: null, cliente: true, nome: m.cliente || "Cliente", cidade: m.cidade, status: m.status, min: null, txt: "sem hora de chegada", marca: true, notas: g ? [`o GPS viu o veículo parado aí de ${horaCurta(g.de)} a ${horaCurta(g.ate)}`] : [] }); }
+  const soltas = gps.filter(g => !g.usado), longas = soltas.filter(g => g.min + g.sem_min >= CONFIG.tempos.perguntar), curtas = soltas.filter(g => !longas.includes(g));
+  for (const g of longas) l.push({ a: ms(g.de), b: ms(g.ate), gps: true, nome: "Parada sem motivo informado", lat: g.lat, lng: g.lng, min: g.min, txt: durTxt(g.min), notas: [`vista só pelo GPS${g.sem_min ? `; mais ${durTxt(g.sem_min)} sem sinal, com o veículo no mesmo lugar antes e depois` : ""}`] });
+  for (const g of v.gps?.vazios || []) l.push({ a: ms(g.de), b: ms(g.ate), vazio: true, nome: "Sem sinal do GPS", min: min(ms(g.de), ms(g.ate)), txt: durTxt(min(ms(g.de), ms(g.ate))), notas: [] });
+  // dois clientes no mesmo endereço ao mesmo tempo não contam em dobro
+  const soma = f => { let t = 0, ate = 0; for (const x of l.filter(x => x.b && f(x)).sort((x, y) => x.a - y.a)) { t += Math.max(0, x.b - Math.max(x.a, ate)); ate = Math.max(ate, x.b); } return t / 60000; };
+  return { l: l.sort((x, y) => x.a - y.a), curtas, cli: soma(x => x.cliente), almoco: soma(x => x.almoco), fora: soma(x => !x.cliente && !x.almoco && !x.gps && !x.vazio), semMotivo: longas.reduce((t, g) => t + g.min, 0), vazio: soma(x => x.vazio) };
+}
+async function telaTempos() {
+  const dia = telaTempos.dia ||= hoje(), [vs, coord] = await Promise.all([rpcDados("tempos_viagens", { p_data: dia }), mapaCoord().catch(() => new Map())]);
+  if (aba !== "tempos") return;
+  const perto = x => { let d = 1e9, n = ""; for (const [c, k] of coord) { const q = Math.hypot((k.lon - x.lng) * Math.cos(x.lat * Math.PI / 180), k.lat - x.lat) * 111; if (q < d) { d = q; n = c; } } return d < 25 ? "perto de " + n : ""; };
+  const viagem = v => { const t = linhasTempos(v);
+    return `<div class="cartao tempos"><h3 style="margin-top:0">${esc(v.placa || "Sem placa")} · ${esc(v.rota || "Sem rota")}${v.exemplo ? ` <span class="selo">inventada</span>` : v.gps?.simulado ? ` <span class="selo">percurso simulado</span>` : ""}</h3>
+      <p class="pequeno">Saiu às ${horaCurta(v.saiu_em)}${v.chegou_em ? ` · chegou às ${horaCurta(v.chegou_em)}` : " · ainda na rua"}${v.gps ? "" : " · sem GPS nesta viagem"}</p>
+      <p><b>Em clientes: ${durTxt(t.cli)}</b>${t.almoco ? ` · Almoço: ${durTxt(t.almoco)}` : ""} · Outras paradas: ${durTxt(t.fora)}${t.semMotivo ? ` · Sem motivo informado: ${durTxt(t.semMotivo)}` : ""}${t.vazio ? ` · Sem sinal: ${durTxt(t.vazio)}` : ""}</p>
+      ${t.l.length ? `<div style="overflow-x:auto"><table><thead><tr><th>Hora</th><th>Local</th><th>Tempo</th></tr></thead><tbody>${t.l.map(x => `<tr class="${x.vazio ? "vazio" : ""}"><td>${x.marca ? "marcou " + horaCurta(x.a) : horaCurta(x.a) + (x.b ? " a " + horaCurta(x.b) : "")}</td><td><b>${esc(x.nome)}</b>${x.cidade ? " · " + esc(x.cidade) : ""}${x.gps && perto(x) ? " · " + esc(perto(x)) : ""}${x.status ? ` · ${NOME_STATUS[x.status] || ""}` : ""}${x.notas.map(n => `<br><span class="pequeno">${esc(n)}</span>`).join("")}</td><td>${x.min == null ? `<span class="pequeno">${x.txt}</span>` : `<b>${x.txt}</b>`}</td></tr>`).join("")}</tbody></table></div>` : `<p class="vazio">Nenhuma parada registrada.</p>`}
+      ${t.curtas.length ? `<p class="pequeno">Mais ${plural(t.curtas.length, "parada curta vista", "paradas curtas vistas")} pelo GPS, de 5 a ${CONFIG.tempos.perguntar} min.</p>` : ""}</div>`; };
+  tela.innerHTML = `<h1>Tempo parado</h1><p class="sub">Quanto tempo cada veículo ficou em cada local, pelo que o motorista registrou.</p>
+    <div class="cartao fila"><label style="flex:1">Data da viagem <input type="date" id="tp-dia" value="${dia}"></label>${CONFIG.treino ? `<button class="bt sec" id="tp-ex">${telaTempos.ex ? "Esconder a viagem de exemplo" : "Treino: ver uma viagem de exemplo"}</button>` : ""}</div>
+    ${telaTempos.ex ? viagem(telaTempos.ex) : ""}${vs.map(viagem).join("") || (telaTempos.ex ? "" : `<p class="vazio">Nenhum veículo saiu nesta data.</p>`)}
+    <p class="pequeno">No cliente, o tempo vai de “Cheguei no cliente” até a marcação da entrega. Quando falta um toque, a hora fica em branco: o app não estima. O GPS do celular só confere, e para de informar com a tela apagada ou outro app na frente.</p>`;
+  $("#tp-dia").addEventListener("change", e => { telaTempos.dia = e.target.value || hoje(); desenhar(); });
+  $("#tp-ex")?.addEventListener("click", async () => { try { telaTempos.ex = telaTempos.ex ? null : await rpcDados("treino_tempos_exemplo"); desenhar(); } catch (e) { toast("Não abriu o exemplo: " + (e.message || e)); } });
 }
 
 // ---------- Avisos (vendedor e gestores) ----------

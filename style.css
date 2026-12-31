@@ -164,3 +164,4 @@ fieldset.devol legend{font-weight:600;padding:0 4px}
 .cg-pe{position:sticky;bottom:0;background:var(--bg);border-top:1px solid var(--linha);padding:10px 0;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
 details[data-v]>summary{cursor:pointer}details[data-v] .parada{background:var(--bg)}details[data-v] h3{font-size:18px;margin:0}
 @media(max-width:600px){.cg-nome{flex-basis:100%}.cg-it button.mini{flex:1}.cg-c button.mini{flex:none}}
+.motivos-parada{display:grid;grid-template-columns:1fr 1fr;gap:8px}.tempos td{vertical-align:top}.tempos tr.vazio td{color:var(--mut)}

@@ -3,6 +3,7 @@
 // Não há Velis, K2 nem Santa Massa aqui: as chamadas que iriam ao Velis são trocadas por treino_ler, que só renova o horário.
 {
 window.CONFIG = { url: "https://hffuzzqrevlimvlfcszg.supabase.co", chave: "sb_publishable_RubEMDBlZK_E1Il81HqATA_pqQ0impY", bucket: "fotos-entregas", treino: true, retirada: true, etapas: true, fotoRecusa: true,
+  tempos: { perguntar: 15 }, // tempo parado: depois de quantos minutos sem registro o app pergunta o motivo
   // TV do mapa: o celular é o TRA1A01; os outros três andam sozinhos em estradas de verdade
   mapa: { treino: { real: "TRA1A01", rotas: { TRA1A01: "Cruzeiro", VEL2B02: "Campos do Jordão", SOL3C03: "Taubaté / Pinda", MAR4D04: "São José" } } } };
 const PAPEIS = {
@@ -141,6 +142,14 @@ function pintarPainel(cli, est) {
       ${passo("Celular", "Se puder, dê uma volta com o app aberto na tela.", "o rastro amarelo acompanha o caminho.")}
       ${passo("Celular", "Toque em <b>Cheguei na empresa</b>.", "o TRA sai do mapa, o celular para de enviar e a viagem fica com a hora da chegada.")}
     </ol><p class="pequeno">Para ver o TRA rodar sem sair de casa: zere, saia de novo e toque em “Treino: fingir que estou rodando”.</p></details>
+    <details class="cartao"><summary><b>Tempo parado em cada local</b></summary><p class="pequeno">Faça durante a parte 2 ou a 3, com a carga de Cruzeiro na rua. No Gerente, a aba <b>Tempo parado</b> também tem uma viagem de exemplo pronta.</p><ol>
+      ${passo("Celular", "No <b>Motorista</b>, na primeira parada, toque em <b>Cheguei no cliente</b>. Espere uns minutos e marque <b>Entregue</b>.", "a parada mostra desde que horas você está no cliente; a marcação fecha o tempo.")}
+      ${passo("Celular", "Toque em <b>Outra parada</b>, escolha <b>Abastecimento</b> e, depois de uns minutos, <b>Voltei à rota</b>.", "o motivo e a hora ficam na tela até você voltar à rota.")}
+      ${passo("Celular", "Toque em <b>Saí para almoçar</b> e, depois, em <b>Voltei do almoço</b>. Não é obrigatório.", "o horário real de saída e de volta fica registrado.")}
+      ${passo("Celular", "Marque outra parada como <b>Entregue</b> sem tocar em Cheguei no cliente.", "a entrega é registrada do mesmo jeito.")}
+      ${passo("Celular", "Com a localização ligada, deixe o app aberto e parado por 15 minutos, sem registrar nada.", "o app pergunta o motivo da parada.")}
+      ${passo("Notebook", "No Gerente, abra <b>Tempo parado</b>.", "cada local aparece com a hora e a duração. O cliente do passo 4 aparece como “sem hora de chegada”.")}
+    </ol></details>
     <details class="cartao"><summary><b>Parte 4: vendedor</b></summary><p class="pequeno">Precisa da carga de Cruzeiro pronta e com paradas ainda não marcadas: use “Zerar e pular para a entrega”. A Malu atende o Bar Vesuvio, a Lanchonete Pedro Bala e a Pizzaria Vadinho nessa rota.</p><ol>
       ${passo("Notebook", "Abra o <b>Vendedor</b> neste computador, ou leia o QR dele em outro celular.", "aparecem só os clientes da Malu. Em Rota do motorista, a rota de Cruzeiro mostra as 6 paradas; as dos outros vendedores vêm só com cliente, cidade e situação.")}
       ${passo("Celular", "No <b>Motorista</b>, toque em <b>Saí da empresa</b> e marque a primeira parada como Entregue.", "em até 30 segundos o Vendedor mostra a saída e quantas paradas faltam antes de cada cliente.")}
