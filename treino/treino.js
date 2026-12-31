@@ -103,10 +103,10 @@ function pintarPainel(cli, est) {
       <div class="fila" style="flex-wrap:wrap;gap:8px;margin-top:8px"><button class="bt" data-zera="separacao">Zerar e começar pelos pedidos</button><button class="bt" data-zera="entrega">Zerar e pular para a entrega</button></div>
       <p id="t-msg" role="status"></p></div>
     <details class="cartao" open><summary><b>Parte 1: separação e pesagem</b></summary><ol>
-      ${passo("Notebook", "Abra a <b>TV do pátio</b>, arraste a janela para a tela extra e aperte F11. Depois abra o <b>Gerente</b>.", "a TV mostra 12 pedidos aguardando e 1 para conferir, e passa sozinha para as caixas da Santa Massa.")}
+      ${passo("Notebook", "Abra a <b>TV do pátio</b>, arraste a janela para a tela extra e aperte F11. Depois abra o <b>Gerente</b>.", "a TV mostra 13 pedidos aguardando, e passa sozinha para as caixas da Santa Massa.")}
       ${passo("Celular", "Aponte a câmera para o QR do quadro <b>Pesagem</b>, no alto desta página.", "aparece a lista de pedidos com itens de balança.")}
       ${passo("Celular", "Abra o <b>BAR VESUVIO</b>. Digite 23,6 na mussarela e confirme. Digite 15,3 no presunto, confirme e conclua.", "a tela mostra a diferença para o pedido. Em até 20 segundos a TV passa para Pesando e depois conta 1 pesado.")}
-      ${passo("Celular", "Abra o <b>ACOUGUE NACIB</b>, que está aguardando pix.", "o peso fica travado até tocar em “Já conferi, pode pesar”.")}
+      ${passo("Celular", "Pese o <b>ACOUGUE NACIB</b>, que está aguardando pix.", "ele pesa normalmente. No Gerente, em Pode faturar, fica em “Aguardando o Pix” até você tocar em Pix pago.")}
       ${passo("Notebook", "Aqui no painel, toque em <b>Cliente muda um pedido</b>.", "o Bar Vesuvio volta para o topo da TV como “Pedido mudou”, e o celular pede para pesar de novo.")}
       ${passo("Notebook", "Toque em <b>Chegar um pedido novo</b>.", "ele entra na TV e no celular em até 20 segundos.")}
       ${passo("Celular", "Pese os outros pedidos de Cruzeiro: PADARIA DONA FLOR, LANCHONETE PEDRO BALA e MERCADO QUINCAS.", "os pesados saem da lista da TV.")}
