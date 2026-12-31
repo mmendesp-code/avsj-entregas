@@ -1,0 +1,148 @@
+// Ambiente de TREINO do app de entregas.
+// Usa o mesmo app.js da operação, apontado para outro banco (projeto avsj-treino), com pessoas, clientes e pedidos inventados.
+// Não há Velis, K2 nem Santa Massa aqui: as chamadas que iriam ao Velis são trocadas por treino_ler, que só renova o horário.
+{
+window.CONFIG = { url: "https://hffuzzqrevlimvlfcszg.supabase.co", chave: "sb_publishable_RubEMDBlZK_E1Il81HqATA_pqQ0impY", bucket: "fotos-entregas", treino: true,
+  // TV do mapa: o celular é o TRA1A01; os outros três andam sozinhos em estradas de verdade
+  mapa: { treino: { real: "TRA1A01", rotas: { TRA1A01: "Cruzeiro", VEL2B02: "Campos do Jordão", SOL3C03: "Taubaté / Pinda", MAR4D04: "São José" } } } };
+const PAPEIS = {
+  gestor: { nome: "Gerente", onde: "Notebook", txt: "Monta a carga, libera a nota e acompanha as entregas." },
+  tv: { nome: "TV do pátio", onde: "Tela extra", txt: "Pedidos para separar e pesar. Muda sozinha." },
+  operador: { nome: "Pesagem", onde: "Celular", txt: "O operador digita o peso da balança." },
+  motorista: { nome: "Motorista", onde: "Celular", txt: "Beto, com a placa TRA1A01." },
+  mapa: { nome: "TV do mapa", onde: "Tela extra", txt: "Onde cada veículo está, pelo GPS do celular.", login: "tv" }
+};
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const ler = Storage.prototype.getItem, gravar = Storage.prototype.setItem, apagar = Storage.prototype.removeItem, L = localStorage;
+const COD = "treino:codigo";
+const criar = supabase.createClient;
+const como = new URLSearchParams(location.search).get("como");
+const papel = Object.hasOwn(PAPEIS, como || "") ? como : null;
+CONFIG.mapa.primeiro = papel === "mapa";
+
+// O código chega ao celular pelo QR, na parte do endereço que não vai para nenhum servidor, e sai da barra em seguida
+const h = new URLSearchParams(location.hash.slice(1));
+if (h.get("c")) { gravar.call(L, COD, h.get("c")); history.replaceState(null, "", location.pathname + location.search); }
+const codigo = () => ler.call(L, COD);
+const conta = (chave, cfg = {}) => criar(CONFIG.url, CONFIG.chave, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: "treino-auth-" + chave, ...cfg } });
+const entrar = (cli, quem, senha) => cli.auth.signInWithPassword({ email: quem + "@treino.invalid", password: senha });
+const semRede = e => !navigator.onLine || e?.name === "AuthRetryableFetchError";
+
+if (papel) abrirApp(); else abrirPainel();
+
+// ---------- Uma tela do app ----------
+async function abrirApp() {
+  document.title = "TREINO · " + PAPEIS[papel].nome;
+  $("#faixa-txt").textContent = PAPEIS[papel].nome + " · dados inventados"; $("#faixa-volta").hidden = false;
+  if (!codigo()) return location.replace("./");
+  // Cada papel com o próprio armazenamento: gerente e TV ficam abertos no mesmo navegador, e nada se mistura com o app da operação
+  const P = "treino:" + papel + ":";
+  Storage.prototype.getItem = function (k) { return ler.call(this, P + k); };
+  Storage.prototype.setItem = function (k, v) { return gravar.call(this, P + k, v); };
+  Storage.prototype.removeItem = function (k) { return apagar.call(this, P + k); };
+  const cli = conta(papel);
+  Object.defineProperty(cli, "functions", { value: { invoke: async nome => {
+    if (nome === "pedidos-velis") { await cli.rpc("treino_ler"); return { data: { lidos: 0, resumo: "treino: a lista já está completa" }, error: null }; }
+    if (nome === "criar-acesso") return { data: { erro: "no treino os acessos já vêm prontos." }, error: null };
+    return { data: { resumo: "treino: nada a atualizar" }, error: null };
+  } } });
+  supabase.createClient = () => cli;
+  const { data: { session } } = await cli.auth.getSession().catch(() => ({ data: {} }));
+  if (!session) { const { error } = await entrar(cli, PAPEIS[papel].login || papel, codigo());
+    if (error && !semRede(error)) { if (error.status === 400) { apagar.call(L, COD); return location.replace("./#e=codigo"); }
+      $("#tela").innerHTML = `<p class="erro">Não consegui entrar no treino: ${esc(error.message)}</p>`; return; } }
+  // Simulação zerada em outra tela: esta joga fora o que guardou da rodada anterior e recarrega
+  const RODADA = "treino-rodada:" + papel;
+  const conferir = async () => { try { const { data } = await cli.rpc("treino_estado"); if (!data) return false;
+      const antes = ler.call(L, RODADA); gravar.call(L, RODADA, String(data.rodada)); if (antes == null || antes === String(data.rodada)) return false;
+      for (const k of Object.keys(L)) if (k.startsWith(P) && !k.includes("treino-auth-")) apagar.call(L, k);
+      return true; } catch { return false; } };
+  await Promise.race([conferir(), new Promise(r => setTimeout(r, 4000))]);
+  setInterval(async () => { if (navigator.onLine && await conferir()) location.reload(); }, 10000);
+  const s = document.createElement("script"); s.src = "../app.js"; document.body.append(s);
+}
+
+// ---------- Painel do treino ----------
+async function abrirPainel() {
+  $("#topo .marca").textContent = "Treino das entregas";
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(e => console.warn(e));
+  const cli = conta("painel");
+  const erroCod = h.get("e") === "codigo"; if (erroCod) history.replaceState(null, "", location.pathname);
+  const { data: est, error } = await cli.rpc("treino_estado");
+  if (error || !est) { $("#tela").innerHTML = `<p class="erro">Não consegui falar com o banco do treino. Confira a internet e recarregue a página.</p>${codigo() ? telas() : ""}`; return; }
+  if (!est.tem_codigo || !codigo()) return pedirCodigo(cli, est.tem_codigo, erroCod ? "O código não confere. Escreva o mesmo que você criou." : "");
+  let { data: { session } } = await cli.auth.getSession();
+  if (!session) { const r = await entrar(cli, "gestor", codigo());
+    if (r.error) { if (r.error.status === 400) { apagar.call(L, COD); return pedirCodigo(cli, true, "O código não confere. Escreva o mesmo que você criou."); }
+      $("#tela").innerHTML = `<p class="erro">Não consegui entrar: ${esc(r.error.message)}</p>`; return; } }
+  if (!est.rodada) { const r = await cli.rpc("treino_zerar", { p_fase: "separacao" }); if (r.error) { $("#tela").innerHTML = `<p class="erro">${esc(r.error.message)}</p>`; return; } est.fase = "separacao"; est.zerado_em = new Date().toISOString(); }
+  pintarPainel(cli, est);
+}
+function pedirCodigo(cli, existe, msg) {
+  $("#tela").innerHTML = `<div class="painel-t"><h1>${existe ? "Código do treino" : "Crie o código do treino"}</h1>
+    <p class="sub">${existe ? "Escreva o código criado no primeiro acesso. No celular, é mais fácil ler o QR que aparece no notebook." : "É o que impede outra pessoa de entrar na simulação. Você só digita uma vez: o celular entra pelo QR. Não use uma senha sua."}</p>
+    <form class="cartao" id="t-f"><label for="t-c">Código (8 letras ou números, no mínimo)</label><input id="t-c" minlength="8" maxlength="60" required autocomplete="off" autocapitalize="none" spellcheck="false">
+    <p class="erro" id="t-m" role="alert">${esc(msg)}</p><button class="bt">${existe ? "Entrar" : "Criar e começar"}</button></form></div>`;
+  $("#t-f").addEventListener("submit", async e => { e.preventDefault(); const c = $("#t-c").value.trim(), b = e.submitter || $("#t-f button"); b.disabled = true;
+    const r = existe ? await entrar(cli, "gestor", c) : await cli.rpc("treino_criar_codigo", { p_codigo: c });
+    if (r.error) { $("#t-m").textContent = r.error.status === 400 && existe ? "O código não confere." : r.error.message; b.disabled = false; return; }
+    gravar.call(L, COD, c); abrirPainel(); });
+}
+function telas() {
+  return `<div class="grade">${Object.entries(PAPEIS).map(([k, p]) => `<div class="cartao"><h3>${p.nome}</h3><p class="pequeno">${p.onde}. ${p.txt}</p><a class="bt" href="./?como=${k}" data-abre="${k}">Abrir aqui</a>${p.onde === "Celular" ? `<button class="bt sec" data-qr="${k}">Mostrar QR para o celular</button><div data-qr-de="${k}"></div>` : ""}</div>`).join("")}</div>`;
+}
+const passo = (onde, faz, ve) => `<li><span class="onde">${onde}</span>${faz}<span class="espera">Deve acontecer: ${ve}</span></li>`;
+function pintarPainel(cli, est) {
+  const quando = est.zerado_em ? new Date(est.zerado_em).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
+  $("#tela").innerHTML = `<div class="painel-t"><h1>Simulação de separação, pesagem e entrega</h1>
+    <p class="sub" id="t-est">Rodada começou em ${quando}, ${est.fase === "entrega" ? "já pronta para a entrega" : "a partir dos pedidos"}.</p>
+    <h2>Telas</h2>${telas()}
+    <h2>Comandos</h2>
+    <div class="cartao"><div class="fila" style="flex-wrap:wrap;gap:8px"><button class="bt sec" data-cmd="treino_pedido_novo">Chegar um pedido novo</button><button class="bt sec" data-cmd="treino_mudar_pedido">Cliente muda um pedido</button></div>
+      <div class="fila" style="flex-wrap:wrap;gap:8px;margin-top:8px"><button class="bt" data-zera="separacao">Zerar e começar pelos pedidos</button><button class="bt" data-zera="entrega">Zerar e pular para a entrega</button></div>
+      <p id="t-msg" role="status"></p></div>
+    <details class="cartao" open><summary><b>Parte 1: separação e pesagem</b></summary><ol>
+      ${passo("Notebook", "Abra a <b>TV do pátio</b>, arraste a janela para a tela extra e aperte F11. Depois abra o <b>Gerente</b>.", "a TV mostra 12 pedidos aguardando e 1 para conferir, e passa sozinha para as caixas da Santa Massa.")}
+      ${passo("Celular", "Leia o QR da <b>Pesagem</b> com a câmera.", "aparece a lista de pedidos com itens de balança.")}
+      ${passo("Celular", "Abra o <b>BAR VESUVIO</b>. Digite 23,6 na mussarela e confirme. Digite 15,3 no presunto, confirme e conclua.", "a tela mostra a diferença para o pedido. Em até 20 segundos a TV passa para Pesando e depois conta 1 pesado.")}
+      ${passo("Celular", "Abra o <b>ACOUGUE NACIB</b>, que está aguardando pix.", "o peso fica travado até tocar em “Já conferi, pode pesar”.")}
+      ${passo("Notebook", "Aqui no painel, toque em <b>Cliente muda um pedido</b>.", "o Bar Vesuvio volta para o topo da TV como “Pedido mudou”, e o celular pede para pesar de novo.")}
+      ${passo("Notebook", "Toque em <b>Chegar um pedido novo</b>.", "ele entra na TV e no celular em até 20 segundos.")}
+      ${passo("Celular", "Pese os outros pedidos de Cruzeiro: PADARIA DONA FLOR, LANCHONETE PEDRO BALA e MERCADO QUINCAS.", "os pesados saem da lista da TV.")}
+      ${passo("Notebook", "No Gerente, em <b>Montar carga</b>, escolha a rota Cruzeiro, marque todas, ponha a <b>data de hoje</b> na viagem e crie a carga. No <b>Romaneio</b>, escolha a placa TRA1A01 e o motorista Beto.", "o peso da carga aparece contra a capacidade do Bongo.")}
+      ${passo("Notebook", "Em <b>Pode faturar</b>, toque em Vou faturar e informe um número de nota qualquer, como 70001. Repita com números diferentes nos outros da carga.", "a placa aparece para a nota e o pedido sai da lista. Nenhuma nota é emitida.")}
+    </ol></details>
+    <details class="cartao" ${est.fase === "entrega" ? "open" : ""}><summary><b>Parte 2: entrega</b></summary><p class="pequeno">Continue a carga da parte 1 ou use “Zerar e pular para a entrega”. O celular pede a localização: pode negar, o teste segue igual.</p><ol>
+      ${passo("Celular", "No alto da tela, toque em “trocar de tela” e abra o <b>Motorista</b>, ou leia o QR dele.", "aparece a carga de Cruzeiro, com 6 paradas.")}
+      ${passo("Celular", "Mude a ordem de uma parada e toque em <b>Saí da empresa</b>.", "no Gerente, em Romaneio, escolha a carga de Cruzeiro: ela mostra a hora da saída.")}
+      ${passo("Celular", "Marque a primeira parada como <b>Entregue</b>.", "a barra da rota anda.")}
+      ${passo("Celular", "Na segunda, toque em <b>Não entregue</b>, motivo “Estabelecimento fechado”.", "o app exige foto. Depois de salvar, o Gerente recebe o aviso, com a foto, em Avisos.")}
+      ${passo("Celular", "Na terceira, toque em <b>Entregou só uma parte?</b> e informe o que voltou.", "o Gerente vê o produto e os quilos que voltaram.")}
+      ${passo("Celular", "Ligue o modo avião e marque a quarta como <b>Entregue</b>. Depois desligue o modo avião.", "fica “aguardando sinal” e é enviada sozinha quando o sinal volta.")}
+      ${passo("Celular", "Na quinta, toque em <b>Retornar</b> e, depois, em Entregue.", "a parada continua na rota até ser resolvida.")}
+      ${passo("Notebook", "No Gerente, toque em <b>Painel</b>. Ele só se atualiza quando você toca de novo.", "percentual entregue, o que não foi entregue e os motivos.")}
+    </ol></details>
+    <details class="cartao"><summary><b>Parte 3: mapa dos entregadores</b></summary><p class="pequeno">Precisa da carga de Cruzeiro pronta (parte 2). Os outros três veículos andam sozinhos, 4 vezes mais rápido que o normal, marcados como “simulado”.</p><ol>
+      ${passo("Notebook", "Abra a <b>TV do mapa</b> e arraste para a tela extra.", "aparecem VEL, SOL e MAR andando.")}
+      ${passo("Celular", "No <b>Motorista</b>, toque em <b>Saí da empresa</b> e em <b>Entendi, ligar localização</b>. Permita a localização.", "em até 30 segundos o TRA aparece no mapa, onde você está.")}
+      ${passo("Celular", "Apague a tela, ou abra o Waze, por 6 minutos.", "a TV mostra o TRA em cinza, “sem sinal desde” a hora em que parou. Ao reabrir o app, volta sozinho.")}
+      ${passo("Celular", "Se puder, dê uma volta com o app aberto na tela.", "o rastro amarelo acompanha o caminho.")}
+      ${passo("Celular", "Toque em <b>Cheguei na empresa</b>.", "o TRA sai do mapa e o celular para de enviar.")}
+    </ol><p class="pequeno">Para ver o TRA rodar sem sair de casa: zere, saia de novo e escolha “Treino: fingir que estou rodando”.</p></details></div>`;
+  const msg = (t, ruim) => { const m = $("#t-msg"); m.textContent = t; m.className = ruim ? "erro" : ""; };
+  document.querySelectorAll("[data-abre]").forEach(a => a.addEventListener("click", e => { if (innerWidth < 700) return; // no celular abre na mesma aba
+    e.preventDefault(); const k = a.dataset.abre; if (!window.open(a.href, "treino-" + k, PAPEIS[k].onde === "Tela extra" ? "popup,width=1280,height=720" : "")) location.href = a.href; }));
+  document.querySelectorAll("[data-qr]").forEach(b => b.addEventListener("click", async () => { const box = $(`[data-qr-de="${b.dataset.qr}"]`);
+    if (box.innerHTML) { box.innerHTML = ""; b.textContent = "Mostrar QR para o celular"; return; }
+    if (!window.qrcode) await new Promise((ok, er) => { const s = document.createElement("script"); s.src = "qrcode.js"; s.onload = ok; s.onerror = er; document.body.append(s); });
+    const q = qrcode(0, "M"); q.addData(new URL("./?como=" + b.dataset.qr, location.href).href + "#c=" + encodeURIComponent(codigo())); q.make();
+    box.innerHTML = `<div class="qr">${q.createSvgTag({ cellSize: 4, margin: 0, scalable: true })}</div>`; b.textContent = "Esconder QR"; }));
+  document.querySelectorAll("[data-cmd]").forEach(b => b.addEventListener("click", async () => { b.disabled = true; msg("Um instante…"); const r = await cli.rpc(b.dataset.cmd); msg(r.error ? r.error.message : r.data, !!r.error); b.disabled = false; }));
+  document.querySelectorAll("[data-zera]").forEach(b => b.addEventListener("click", async () => {
+    if (!confirm("Apagar o que foi feito nesta rodada e começar outra?")) return;
+    b.disabled = true; msg("Recriando os dados…"); const r = await cli.rpc("treino_zerar", { p_fase: b.dataset.zera });
+    if (r.error) { msg(r.error.message, true); b.disabled = false; return; }
+    pintarPainel(cli, { fase: b.dataset.zera, zerado_em: new Date().toISOString() }); $("#t-msg").textContent = r.data + " As outras telas recarregam sozinhas em alguns segundos."; }));
+}
+}

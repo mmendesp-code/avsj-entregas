@@ -130,3 +130,23 @@ fieldset.devol legend{font-weight:600;padding:0 4px}
 @media(max-width:430px){.pz .cam,.pz .busca{grid-template-columns:1fr}}
 #tv .sm .n{white-space:nowrap}@media(min-width:701px){#tv .sm{grid-template-columns:7.2em 1.5fr 3.2fr}}
 .placa-k2{background:#e8f0fb;color:#1f4f8a;border:1px solid #b5cbe9;border-radius:8px;padding:8px 12px;margin:6px 0}
+#tvmapa{background:#141110;color:#fff;height:calc(100vh - var(--topo,62px));min-height:420px;display:grid;grid-template-columns:1fr clamp(270px,25vw,620px)}
+#tvmapa:fullscreen{height:100vh}
+#mapa{background:#26211f;font:inherit;font-size:clamp(13px,1vw,24px);z-index:0}
+#mapa .leaflet-control-attribution{background:#141110b0;color:#c5bbb7;font-size:11px}
+#mapa .cid span,#mapa .rod span,#mapa .vei b{position:absolute;transform:translate(-50%,-50%);white-space:nowrap}
+#mapa .cid{color:#c5bbb7;text-shadow:0 0 3px #141110,0 0 3px #141110}#mapa .cid.g{color:#fff;font-weight:650}
+#mapa .rod span{font-size:.72em;color:#d3cbc8;background:#3d3633;border-radius:4px;padding:0 .4em}
+#mapa .vei i{position:absolute;width:.9em;height:.9em;margin:-.45em;border-radius:50%;background:#ffc83d;border:2px solid #141110;box-sizing:border-box}
+#mapa .vei b{bottom:.75em;transform:translateX(-50%);background:#ffc83d;color:#2a1d00;font-size:1.35em;font-weight:800;border-radius:7px;padding:.05em .4em;border:2px solid #141110}
+#mapa .vei.velho i,#mapa .vei.velho b{background:#a59a96;color:#141110}
+#tvmapa aside{display:flex;flex-direction:column;padding:clamp(12px,1.2vw,28px);overflow:auto;border-left:1px solid #3d3633}
+#tvmapa h1{font-size:clamp(22px,1.9vw,44px);margin:0 0 .5em}
+#tvmapa .vl{display:grid;grid-template-columns:4.6em 1fr;gap:.7em;align-items:start;padding:.65em 0;border-top:1px solid #3d3633;font-size:clamp(15px,1.15vw,27px);line-height:1.3}
+#tvmapa .vl>b{background:#ffc83d;color:#2a1d00;border-radius:7px;text-align:center;font-weight:800;padding:.15em .2em}
+#tvmapa .vl.velho>b,#tvmapa .vl.sem>b{background:#a59a96;color:#141110}
+#tvmapa .vl em,#tvmapa .vl small{display:block;font-style:normal;color:#d3cbc8;font-size:.86em}
+#tvmapa .nada{font-size:1.3em}#tvmapa .erro{color:#ffc83d}
+#tvmapa footer{margin-top:auto;padding-top:14px;display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center;color:#c5bbb7;font-size:clamp(14px,1.05vw,24px)}
+#tvmapa footer button{font:inherit;cursor:pointer;background:none;border:1px solid #8d827e;border-radius:10px;min-height:44px;padding:6px 12px;color:#fff}
+@media(max-width:700px){#tvmapa{grid-template-columns:1fr;grid-template-rows:55vh auto;height:auto}#tvmapa aside{border-left:0}}
