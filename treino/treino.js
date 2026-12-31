@@ -56,7 +56,7 @@ async function abrirApp() {
   const RODADA = "treino-rodada:" + papel;
   const conferir = async () => { try { const { data } = await cli.rpc("treino_estado"); if (!data) return false;
       const antes = ler.call(L, RODADA); gravar.call(L, RODADA, String(data.rodada)); if (antes == null || antes === String(data.rodada)) return false;
-      for (const k of Object.keys(L)) if (k.startsWith(P) && !k.includes("treino-auth-")) apagar.call(L, k);
+      for (const k of Object.keys(L)) if (k.startsWith(P) && !k.includes("treino-auth-") && !k.includes("gps_aceite_")) apagar.call(L, k);
       return true; } catch { return false; } };
   await Promise.race([conferir(), new Promise(r => setTimeout(r, 4000))]);
   setInterval(async () => { if (navigator.onLine && await conferir()) location.reload(); }, 10000);
@@ -125,11 +125,11 @@ function pintarPainel(cli, est) {
     </ol></details>
     <details class="cartao"><summary><b>Parte 3: mapa dos entregadores</b></summary><p class="pequeno">Precisa da carga de Cruzeiro pronta (parte 2). Os outros três veículos andam sozinhos, 4 vezes mais rápido que o normal, marcados como “simulado”.</p><ol>
       ${passo("Notebook", "Abra a <b>TV do mapa</b> e arraste para a tela extra.", "aparecem VEL, SOL e MAR andando.")}
-      ${passo("Celular", "No <b>Motorista</b>, toque em <b>Saí da empresa</b> e em <b>Entendi, ligar localização</b>. Permita a localização.", "em até 30 segundos o TRA aparece no mapa, onde você está.")}
+      ${passo("Celular", "No <b>Motorista</b>, toque em <b>Saí da empresa</b>. Só na primeira vez, toque também em <b>Entendi, ligar localização</b> e permita a localização.", "em até 30 segundos o TRA aparece no mapa, onde você está.")}
       ${passo("Celular", "Apague a tela, ou abra o Waze, por 6 minutos.", "a TV mostra o TRA em cinza, “sem sinal desde” a hora em que parou. Ao reabrir o app, volta sozinho.")}
       ${passo("Celular", "Se puder, dê uma volta com o app aberto na tela.", "o rastro amarelo acompanha o caminho.")}
       ${passo("Celular", "Toque em <b>Cheguei na empresa</b>.", "o TRA sai do mapa e o celular para de enviar.")}
-    </ol><p class="pequeno">Para ver o TRA rodar sem sair de casa: zere, saia de novo e escolha “Treino: fingir que estou rodando”.</p></details></div>`;
+    </ol><p class="pequeno">Para ver o TRA rodar sem sair de casa: zere, saia de novo e toque em “Treino: fingir que estou rodando”.</p></details></div>`;
   const msg = (t, ruim) => { const m = $("#t-msg"); m.textContent = t; m.className = ruim ? "erro" : ""; };
   document.querySelectorAll("[data-abre]").forEach(a => a.addEventListener("click", e => { if (innerWidth < 700) return; // no celular abre na mesma aba
     e.preventDefault(); const k = a.dataset.abre; if (!window.open(a.href, "treino-" + k, PAPEIS[k].onde === "Tela extra" ? "popup,width=1280,height=720" : "")) location.href = a.href; }));
