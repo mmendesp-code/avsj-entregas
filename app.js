@@ -65,8 +65,8 @@ const emailLogin = v => { v = v.trim().toLowerCase(); return v.includes("@") ? v
 function telaLogin(msg = "") {
   $("#abas").innerHTML = ""; $("#sair").hidden = true;
   tela.innerHTML = `
-  <h1>Entregas da Avícola</h1>
-  <p class="sub">Entre com o e-mail ou o usuário que o Marcelo cadastrou para você.</p>
+  <h1>Pesou, Partiu</h1>
+  <p class="sub">Entregas da Avícola São José. Entre com o e-mail ou o usuário que o Marcelo cadastrou para você.</p>
   <form id="f-login" class="cartao">
     <label for="l-email">E-mail ou usuário</label><input id="l-email" type="text" autocomplete="username" autocapitalize="none" required>
     <label for="l-senha">Senha</label><input id="l-senha" type="password" autocomplete="current-password" required minlength="6">
@@ -171,7 +171,7 @@ function ouvirAvisos() {
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "avisos", filter: `pessoa_id=eq.${eu.id}` }, () => {
       toast("Nova não entrega registrada. Veja em Avisos.", 6000); montarAbas();
       if (aba === "avisos") desenhar();
-      if ("Notification" in window && Notification.permission === "granted") try { new Notification("Entregas Avícola", { body: "Nova não entrega registrada." }); } catch {}
+      if ("Notification" in window && Notification.permission === "granted") try { new Notification("Pesou, Partiu", { body: "Nova não entrega registrada." }); } catch {}
     }).subscribe();
 }
 
