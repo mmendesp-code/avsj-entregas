@@ -22,6 +22,7 @@ Ligam com `etapas: true` em `CONFIG`, junto com `supabase/migrations/20261231_ca
 - **Conferir carga** (conferente; na falta dele, o motorista da carga; gestor e logística também podem): pelo total de cada produto na carga, porque a separação é por produto. Se o total mudar, a conferência daquele produto deixa de valer. Toda diferença fica em `carga_eventos` (`divergencia`), mesmo se corrigida. É às cegas: conferente e motorista contam sem ver a quantidade do pedido e só ficam sabendo se bateu (`privado.conferencia_cega()`; papel em `supabase/migrations/20261231_conferente.sql`).
 - **Trava na saída:** pedido sem nota, Pix em aberto, falta, sobra, produto fora do pedido ou conferência incompleta. Só gestor e logística liberam, com motivo registrado; pendência nova trava de novo. Saída tocada sem internet é aceita e, se havia pendência, ela aparece no Romaneio.
 - **Volta:** o motorista registra a chegada, o pátio confere o que voltou e a gestão decide: entregar de novo (cria nova tentativa em Montar carga, ligada à primeira por `reentrega_de`), devolver ou cancelar (vão para a lista "Para acertar no K2"; o app não mexe no K2). A viagem só fecha quando toda nota tem destino.
+- **Entrega parcial:** motivo e itens são obrigatórios. Depois de conferida na volta, a sobra retorna sozinha para Montar carga, menos em recusa, avaria ou temperatura, que esperam a gestão. O vendedor que retirou a mercadoria também registra o parcial (`supabase/migrations/20261231_parcial.sql`).
 
 ## Mapa dos entregadores (só no treino)
 

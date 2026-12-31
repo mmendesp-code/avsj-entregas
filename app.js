@@ -317,7 +317,7 @@ function cartaoParada(p, i, n, fechada) {
     <div class="notas">${p.entregas.map(e => `${e.empresas?.sigla ? esc(e.empresas.sigla) + " " : ""}${esc(docEnt(e))}${e.reentrega_de ? " (nova tentativa)" : ""}`).join(", ")} · ${brl(p.valor)}</div>
     ${p.status === "pendente" && minhas.some(e => !e.nota_k2) ? `<p class="pequeno alerta"><b>Ainda sem nota.</b> Confira com a logística antes de sair.</p>` : ""}
     ${p.status !== "pendente" ? `<p><span class="selo ${p.status}">${NOME_STATUS[p.status]}</span> ${horaBR(p.status === "com_vendedor" ? doVend[0]?.retirada_em : e0.marcado_em)}${mot ? " · " + esc(mot) : ""}${e0.observacao ? " · " + esc(e0.observacao) : ""}</p>` : ""}
-    ${doVend.length ? `<p><b>${esc(doVend[0].retirada_nome || "O vendedor")}</b> retirou ${minhas.length ? esc(doVend.map(docEnt).join(", ")) : "a mercadoria"} em ${horaBR(doVend[0].retirada_em)}.${doVend.every(e => e.status === "entregue") ? " Já entregou ao cliente." : ""}${doVend[0].devolucao_com ? ` O cliente recusou. ${doVend[0].devolucao_com === "motorista" ? "<b>A mercadoria voltou para você: leve para a empresa.</b>" : esc(devolucaoCom(doVend[0])) + "."}` : ""}${minhas.length ? "" : " Você não precisa passar aqui."}</p>` : ""}
+    ${doVend.length ? `<p><b>${esc(doVend[0].retirada_nome || "O vendedor")}</b> retirou ${minhas.length ? esc(doVend.map(docEnt).join(", ")) : "a mercadoria"} em ${horaBR(doVend[0].retirada_em)}.${doVend.every(e => e.status === "entregue") ? " Já entregou ao cliente." : ""}${doVend[0].devolucao_com ? `${doVend.some(e => e.status === "parcial" || e.status === "entregue") ? " O cliente ficou com uma parte." : " O cliente recusou."} ${doVend[0].devolucao_com === "motorista" ? "<b>A mercadoria voltou para você: leve para a empresa.</b>" : esc(devolucaoCom(doVend[0])) + "."}` : ""}${minhas.length ? "" : " Você não precisa passar aqui."}</p>` : ""}
     ${p.entregas.filter(e => e.devolucao?.length).map(e => `<p class="pequeno"><b>${esc(docEnt(e))}</b> · ${esc(textoDevolucao(e, true))}</p>`).join("")}
     ${naFila ? `<p class="pequeno">Guardado no celular: vai ser enviado quando tiver sinal.</p>` : ""}
     ${!minhas.length || fechada ? "" : `${p.status !== "pendente" ? `<p class="pequeno">Para corrigir, toque na opção certa.</p>` : ""}
@@ -352,14 +352,15 @@ async function acaoParada(acao, p, paradas, i, pos) {
 }
 function formularioFalha(status, p) {
   const titulo = { parcial: "Entrega parcial", retornar: "Retornar depois", nao_entregue: "Não entregue" }[status];
+  const pedeMot = status === "nao_entregue" || CONFIG.etapas && status === "parcial", temItens = p.entregas.some(e => e.entrega_itens?.length);
   const obsLabel = { parcial: "O que voltou?", retornar: "Observação (ex.: abre às 14h)", nao_entregue: "Observação" }[status];
   abrirModal(`<h2>${titulo}: ${esc(p.cliente.nome || "")}</h2>
     <form id="f-falha">
       ${status === "retornar" ? `<p class="pequeno">A parada continua na rota para você passar de novo. Quando voltar, marque Entregue ou Não entregue.</p>` : ""}
-      <label for="ff-mot">Motivo${status === "nao_entregue" ? "" : " (opcional)"}</label>
-      <select id="ff-mot" ${status === "nao_entregue" ? "required" : ""}><option value="">Escolha…</option>${motivos.map(m => `<option value="${m.id}" data-foto="${m.exige_foto}">${esc(m.descricao)}</option>`).join("")}</select>
+      <label for="ff-mot">Motivo${pedeMot ? "" : " (opcional)"}</label>
+      <select id="ff-mot" ${pedeMot ? "required" : ""}><option value="">Escolha…</option>${motivos.map(m => `<option value="${m.id}" data-foto="${m.exige_foto}">${esc(m.descricao)}</option>`).join("")}</select>
       ${status === "parcial" ? blocoItensDev(p) : status === "nao_entregue" ? resumoTudoVolta(p) : ""}
-      <label for="ff-obs">${status === "parcial" ? "Observação" : obsLabel}${status === "parcial" ? ' <span class="pequeno">(obrigatória se não marcar itens)</span>' : ""}</label>
+      <label for="ff-obs">${status === "parcial" ? "Observação" : obsLabel}${status === "parcial" && !(CONFIG.etapas && temItens) ? ' <span class="pequeno">(obrigatória se não marcar itens)</span>' : ""}</label>
       <textarea id="ff-obs"></textarea>
       <label for="ff-foto">Foto <span id="ff-fobr">(opcional)</span></label>
       <input id="ff-foto" type="file" accept="image/*" capture="environment">
@@ -389,14 +390,21 @@ function formularioFalha(status, p) {
     e.preventDefault();
     if (exige() && !foto) { $("#ff-msg").textContent = "Esse motivo pede uma foto do local."; return; }
     let dev = null;
-    if (status === "parcial") { dev = lerDev(); if (!Object.keys(dev).length) { dev = null; if (!$("#ff-obs").value.trim()) { $("#ff-msg").textContent = "Marque o que voltou ou escreva na observação."; return; } } }
+    if (status === "parcial") { dev = lerDev(); if (!Object.keys(dev).length) { dev = null; if (CONFIG.etapas && temItens) { $("#ff-msg").textContent = "Marque o que voltou."; return; } if (!$("#ff-obs").value.trim()) { $("#ff-msg").textContent = "Marque o que voltou ou escreva na observação."; return; } } }
+    // Etapas: numa parada com várias notas, a que não teve sobra foi entregue e a que voltou inteira não foi
+    const st = {};
+    if (CONFIG.etapas && dev && status === "parcial") {
+      for (const e of p.entregas) if (e.entrega_itens?.length) st[e.id] = sitParcial(e, (dev[e.id] || []).map(x => ({ n: x.n_item, qtd: x.qtd })));
+      if (p.entregas.every(e => st[e.id] === "nao_entregue")) { $("#ff-msg").textContent = "Voltou tudo: cancele e marque Não entregue."; return; } }
     if (status === "nao_entregue") { dev = {}; for (const e of p.entregas) if (e.entrega_itens?.length) dev[e.id] = e.entrega_itens.map(it => linhaDev(it, Number(it.quantidade || 0))); if (!Object.keys(dev).length) dev = null; }
     const btn = e.submitter; btn.disabled = true; btn.textContent = "Salvando…";
     const gps = await pegarGPS();
-    await salvarParada({ ids: p.entregas.map(x => x.id), status, motivo_id: Number($("#ff-mot").value) || null, observacao: $("#ff-obs").value.trim() || null, foto, gps, em: new Date().toISOString(), dev });
+    await salvarParada({ ids: p.entregas.map(x => x.id), status, motivo_id: Number($("#ff-mot").value) || null, observacao: $("#ff-obs").value.trim() || null, foto, gps, em: new Date().toISOString(), dev, ...(Object.keys(st).length ? { st } : {}) });
     fecharModal();
   });
 }
+// volta: [{ n: item, qtd }]
+function sitParcial(e, volta) { return !volta.length ? "entregue" : e.entrega_itens.every(it => Number(volta.find(x => x.n === it.n_item)?.qtd || 0) >= Number(it.quantidade || 0)) ? "nao_entregue" : "parcial"; }
 function blocoItensDev(p) {
   const comItens = p.entregas.filter(e => e.entrega_itens?.length);
   if (!comItens.length) return `<p class="pequeno">Esta nota veio sem a lista de itens: escreva na observação o que voltou.</p>`;
@@ -434,7 +442,7 @@ async function gravarParada(item) {
       if (error && !/exists|duplicate/i.test(error.message + error.error) && String(error.statusCode) !== "409") { // já enviada numa tentativa anterior: segue
         if (String(error.statusCode) !== "403") throw error;
         const e = new Error(error.message); e.recusada = true; e.aviso = "Não foi gravado: a foto não foi aceita, porque a mercadoria não consta com você. Atualize a tela."; throw e; } }
-    const extra = { vendedor_retirar: { p_em: item.em }, vendedor_entregar: { p_em: item.em, p_recebeu: item.recebeu }, vendedor_recusa: { p_em: item.em, p_motivo: item.motivo_id, p_obs: item.obs, p_foto: foto, p_com: item.com }, vendedor_devolveu: { p_com: item.com } }[item.tipo];
+    const extra = { vendedor_retirar: { p_em: item.em }, vendedor_entregar: { p_em: item.em, p_recebeu: item.recebeu }, vendedor_recusa: { p_em: item.em, p_motivo: item.motivo_id, p_obs: item.obs, p_foto: foto, p_com: item.com }, vendedor_parcial: { p_em: item.em, p_motivo: item.motivo_id, p_obs: item.obs, p_foto: foto, p_com: item.com, p_itens: item.itens }, vendedor_devolveu: { p_com: item.com } }[item.tipo];
     const { error } = await comPrazo(sb.rpc(item.tipo, { p_ids: item.ids, ...extra }), 15000);
     if (error && ["P0001", "42501"].includes(error.code)) { const e = new Error(error.message); e.recusada = true; e.aviso = "Não foi gravado: " + error.message + "."; throw e; }
     if (error) throw error; return;
@@ -462,7 +470,7 @@ async function gravarParada(item) {
   let gravadas = [];
   if (item.dev) { // devolução é por nota: um update por nota
     for (const id of item.ids) { const l = item.dev[id] || null;
-      const { data, error } = await comPrazo(sb.from("entregas").update({ ...dados, devolucao: l, peso_devolvido_kg: l ? somaDev(l) : null }).eq("id", id).select("id"), 15000);
+      const { data, error } = await comPrazo(sb.from("entregas").update({ ...dados, ...(item.st?.[id] ? { status: item.st[id], ...(item.st[id] === "entregue" ? { motivo_id: null, observacao: null } : {}) } : {}), devolucao: l, peso_devolvido_kg: l ? somaDev(l) : null }).eq("id", id).select("id"), 15000);
       if (error) throw recusaEtapa(error); gravadas.push(...(data || [])); }
   } else {
     const { data, error } = await comPrazo(sb.from("entregas").update({ ...dados, devolucao: null, peso_devolvido_kg: null }).in("id", item.ids).select("id"), 15000);
@@ -546,8 +554,9 @@ function aplicarFilaVendedor(ents) {
       if (it.tipo === "vendedor_retirar") Object.assign(e, { retirada_em: it.em, retirada_por: eu.id, retirada_nome: eu.nome });
       else if (it.tipo === "vendedor_entregar") Object.assign(e, { status: "entregue", marcado_em: it.em, marcado_por: eu.id, observacao: it.recebeu ? "Recebido por " + it.recebeu : null });
       else if (it.tipo === "vendedor_recusa") Object.assign(e, { status: "nao_entregue", marcado_em: it.em, marcado_por: eu.id, motivo_id: it.motivo_id, motivos: motivos.find(m => m.id === it.motivo_id) || null, observacao: it.obs, devolucao_com: it.com });
+      else if (it.tipo === "vendedor_parcial") Object.assign(e, { marcado_em: it.em, marcado_por: eu.id, status: it.st[id] }, it.st[id] === "entregue" ? {} : { motivo_id: it.motivo_id, motivos: motivos.find(m => m.id === it.motivo_id) || null, observacao: it.obs, devolucao_com: it.com });
       else if (it.tipo === "vendedor_devolveu") e.devolucao_com = it.com;
-      else if (["entregue", "nao_entregue"].includes(e.status)) Object.assign(e, { status: "pendente", marcado_em: null, observacao: null, motivos: null, devolucao_com: null });
+      else if (["entregue", "nao_entregue", "parcial"].includes(e.status)) Object.assign(e, { status: "pendente", marcado_em: null, observacao: null, motivos: null, devolucao_com: null });
       else Object.assign(e, { retirada_em: null, retirada_por: null, retirada_nome: null }); } }
   return ents;
 }
@@ -596,7 +605,7 @@ function cartaoVendedor(g) {
   const mot = carga ? `${esc(carga.motorista || "motorista a definir")}${carga.placa ? " · " + esc(carga.placa) : ""}` : "";
   const txt = { comigo: `Retirada em ${horaBR(e.retirada_em)} com ${mot}.`,
     rua: e.retirada_em ? `Está com ${esc(e.retirada_nome || "outro vendedor")} desde ${horaBR(e.retirada_em)}.` : `${mot}<br>${carga?.saiu_em ? `Saiu ${horaBR(carga.saiu_em)}. ${e.status === "retornar" ? "O motorista vai voltar a passar." : i < 0 ? "" : antes ? `Faltam ${plural(antes, "parada", "paradas")} antes desta.` : "É a próxima parada."}` : `Ainda não registrou a saída.${i < 0 ? "" : ` Parada ${i + 1} de ${ps.length}.`}`}`,
-    problema: `${horaBR(e.marcado_em)} · ${mot}${e.motivos ? `<br>Motivo: <b>${esc(e.motivos.descricao)}</b>` : ""}${e.observacao ? `<br>${esc(e.observacao)}` : ""}${e.devolucao_com ? `<br><b>${esc(devolucaoCom(e))}.</b>` : ""}`,
+    problema: `${horaBR(e.marcado_em)} · ${mot}${e.motivos ? `<br>Motivo: <b>${esc(e.motivos.descricao)}</b>` : ""}${e.observacao ? `<br>${esc(e.observacao)}` : ""}${e.status === "parcial" ? l.filter(x => x.devolucao?.length).map(x => `<br>${esc(textoDevolucao(x))}`).join("") : ""}${e.devolucao_com ? `<br><b>${esc(devolucaoCom(e))}.</b>` : ""}`,
     entregue: `${horaBR(e.marcado_em)} · ${e.retirada_em ? "entregue por " + esc(e.retirada_nome || "vendedor") : mot}${e.observacao ? `<br>${esc(e.observacao)}` : ""}`,
     espera: carga ? `Carga de ${dataBR(carga.data)} · ${mot}` : e.nota_k2 ? "Com nota, ainda sem carga." : "Pedido recebido, ainda sem carga." }[s];
   return `<div class="cartao ent ${s === "comigo" ? "com_vendedor" : s === "espera" ? "" : sitEntrega(e)}">
@@ -604,7 +613,7 @@ function cartaoVendedor(g) {
     <p>${txt}</p>
     <p class="notas">${l.map(x => `<button class="link" data-vver="${x.id}" data-g="${esc(g.k)}">${x.empresas?.sigla ? esc(x.empresas.sigla) + " " : ""}${esc(docEnt(x))}</button>`).join(" ")} ${brl(l.reduce((t, x) => t + Number(x.valor || 0), 0))}</p>
     ${l.some(x => x._naFila) ? `<p class="pequeno">Guardado neste aparelho: vai ser enviado quando tiver sinal.</p>` : ""}
-    ${s === "comigo" ? `<div class="fila">${bt("entregar", "Entreguei ao cliente", "ok")}${bt("recusa", "Cliente recusou", "nao")}</div><button class="link" data-vac="desfazer" data-g="${esc(g.k)}">Desfazer retirada</button>` : ""}
+    ${s === "comigo" ? `<div class="fila">${bt("entregar", "Entreguei ao cliente", "ok")}${bt("recusa", "Cliente recusou", "nao")}</div>${CONFIG.etapas ? `<p class="pequeno" style="margin:6px 0"><button class="link" data-vac="parcial" data-g="${esc(g.k)}">Entregou só uma parte?</button></p>` : ""}<button class="link" data-vac="desfazer" data-g="${esc(g.k)}">Desfazer retirada</button>` : ""}
     ${s === "problema" && e.devolucao_com === "vendedor" && e.retirada_por === eu.id ? bt("devolveu", "Devolvi a mercadoria") : ""}
     ${s === "rua" && !e.retirada_em ? bt("retirar", "Retirei com o motorista") : ""}
     ${(s === "entregue" || s === "problema") && e.marcado_por === eu.id && e.retirada_por === eu.id && Date.now() - Date.parse(e.marcado_em) < 864e5 ? `<button class="link" data-vac="desfazer" data-g="${esc(g.k)}">Marquei errado</button>` : ""}</div>`;
@@ -617,38 +626,46 @@ function rotaVendedor(id, c) {
 }
 function acaoVendedor(acao, g) {
   if (!g) return;
-  const { c, l } = g, varias = l.length > 1;
-  const tit = { retirar: "Retirar com o motorista", entregar: "Entrega ao cliente", recusa: "Cliente recusou", devolveu: "Devolver a mercadoria", desfazer: g.s !== "comigo" ? "Corrigir o registro" : "Desfazer a retirada" }[acao];
-  const txt = { retirar: "Confira a mercadoria antes de confirmar. A partir daí ela fica com você e sai da rota do motorista.", entregar: "Confirme só depois de deixar a mercadoria com o cliente.", recusa: "Volta a nota inteira. A logística recebe o aviso na hora.", devolveu: "Registre quando a mercadoria sair da sua mão.", desfazer: g.s !== "comigo" ? "A entrega volta a ficar como “Comigo, para entregar”." : "Use se a mercadoria voltou para o motorista. A parada volta para a rota dele." }[acao];
+  const { c, l } = g, varias = l.length > 1 && acao !== "parcial", falha = acao === "recusa" || acao === "parcial";
+  const tit = { retirar: "Retirar com o motorista", entregar: "Entrega ao cliente", recusa: "Cliente recusou", parcial: "Entrega parcial", devolveu: "Devolver a mercadoria", desfazer: g.s !== "comigo" ? "Corrigir o registro" : "Desfazer a retirada" }[acao];
+  const txt = { retirar: "Confira a mercadoria antes de confirmar. A partir daí ela fica com você e sai da rota do motorista.", entregar: "Confirme só depois de deixar a mercadoria com o cliente.", recusa: "Volta a nota inteira. A logística recebe o aviso na hora.", parcial: "Informe o que não ficou com o cliente. A logística recebe o aviso na hora.", devolveu: "Registre quando a mercadoria sair da sua mão.", desfazer: g.s !== "comigo" ? "A entrega volta a ficar como “Comigo, para entregar”." : "Use se a mercadoria voltou para o motorista. A parada volta para a rota dele." }[acao];
   abrirModal(`<h2>${tit}</h2><p><b>${esc(c.nome || "")}</b><br><span class="pequeno">${esc(enderecoTexto(c))}</span></p><p>${txt}</p>
-    <form id="f-vd">${l.map(e => `<fieldset class="devol"><legend>${varias ? `<label class="chk" style="margin:0"><input type="checkbox" data-nv="${e.id}" checked> ` : ""}${e.empresas?.sigla ? esc(e.empresas.sigla) + " " : ""}${esc(docEnt(e))}${varias ? "</label>" : ""}</legend>
+    <form id="f-vd">${acao === "parcial" ? blocoItensDev({ entregas: l }) : l.map(e => `<fieldset class="devol"><legend>${varias ? `<label class="chk" style="margin:0"><input type="checkbox" data-nv="${e.id}" checked> ` : ""}${e.empresas?.sigla ? esc(e.empresas.sigla) + " " : ""}${esc(docEnt(e))}${varias ? "</label>" : ""}</legend>
       ${acao === "retirar" && !e.nota_k2 ? `<p class="pequeno alerta"><b>Ainda sem nota.</b> Confira com a logística antes de levar.</p>` : ""}
       ${(e.entrega_itens || []).sort((a, b) => a.n_item - b.n_item).map(it => `<div class="dv-linha"><span>${esc(it.descricao)}</span><b style="white-space:nowrap;flex:none">${esc(qtdTxt(Number(it.quantidade || 0), it.unidade))}</b></div>`).join("") || `<p class="pequeno">Sem a lista de itens.</p>`}</fieldset>`).join("")}
     ${acao === "entregar" ? `<label for="vd-rec">Quem recebeu (opcional)</label><input id="vd-rec" maxlength="80" autocomplete="off">` : ""}
-    ${acao === "recusa" ? `<label for="vd-mot">Motivo</label><select id="vd-mot" required><option value="">Escolha…</option>${motivos.map(m => `<option value="${m.id}">${esc(m.descricao)}</option>`).join("")}</select>
+    ${falha ? `<label for="vd-mot">Motivo</label><select id="vd-mot" required><option value="">Escolha…</option>${motivos.map(m => `<option value="${m.id}">${esc(m.descricao)}</option>`).join("")}</select>
       <label for="vd-obs">Observação</label><textarea id="vd-obs"></textarea>
       <label for="vd-foto">Foto <span id="vd-fobr">(opcional)</span></label><input id="vd-foto" type="file" accept="image/*" capture="environment"><div class="prev" id="vd-prev"></div>` : ""}
-    ${acao === "recusa" || acao === "devolveu" ? `<fieldset class="devol"><legend>Com quem ficou a mercadoria?</legend>${[["vendedor", "Comigo, vou devolver depois"], ["motorista", "Devolvi ao motorista"], ["empresa", "Deixei na empresa"]].filter(([k]) => acao === "recusa" || k !== "vendedor").map(([k, n]) => `<label class="chk"><input type="radio" name="vd-com" value="${k}" required> ${n}</label>`).join("")}</fieldset>` : ""}
+    ${falha || acao === "devolveu" ? `<fieldset class="devol"><legend>Com quem ficou a mercadoria?</legend>${[["vendedor", "Comigo, vou devolver depois"], ["motorista", "Devolvi ao motorista"], ["empresa", "Deixei na empresa"]].filter(([k]) => falha || k !== "vendedor").map(([k, n]) => `<label class="chk"><input type="radio" name="vd-com" value="${k}" required> ${n}</label>`).join("")}</fieldset>` : ""}
     <p class="erro" id="vd-msg" role="alert"></p>
-    <div class="fila"><button class="bt sec" type="button" id="vd-c">Cancelar</button><button class="bt ${{ entregar: "ok", recusa: "nao" }[acao] || ""}">${{ retirar: "Confirmar retirada", entregar: "Confirmar entrega", recusa: "Registrar recusa", devolveu: "Confirmar devolução", desfazer: "Desfazer" }[acao]}</button></div></form>`);
+    <div class="fila"><button class="bt sec" type="button" id="vd-c">Cancelar</button><button class="bt ${{ entregar: "ok", recusa: "nao", parcial: "par" }[acao] || ""}">${{ retirar: "Confirmar retirada", entregar: "Confirmar entrega", recusa: "Registrar recusa", parcial: "Registrar parcial", devolveu: "Confirmar devolução", desfazer: "Desfazer" }[acao]}</button></div></form>`);
   $("#vd-c").addEventListener("click", fecharModal);
-  let foto = null; const exige = () => !!motivos.find(m => m.id === Number($("#vd-mot")?.value))?.exige_foto;
+  let foto = null; const exige = () => acao === "recusa" && !!motivos.find(m => m.id === Number($("#vd-mot")?.value))?.exige_foto;
+  document.querySelectorAll("#f-vd [data-tudo]").forEach(b => b.addEventListener("click", () => { const i = document.querySelector(`#f-vd [data-dv="${b.dataset.tudo}"]`); i.value = i.max; }));
   $("#vd-mot")?.addEventListener("change", () => $("#vd-fobr").textContent = exige() ? "(obrigatória para este motivo)" : "(opcional)");
   $("#vd-foto")?.addEventListener("change", async ev => { const a = ev.target.files[0]; foto = null; $("#vd-prev").textContent = a ? "Preparando a foto…" : ""; if (!a) return;
     try { foto = await reduzirFoto(a); if ($("#vd-prev")) $("#vd-prev").innerHTML = `<img alt="Foto anexada" src="${foto}">`; } catch { if ($("#vd-prev")) $("#vd-prev").textContent = "Não consegui ler esta foto. Tire outra."; } });
   $("#f-vd").addEventListener("submit", async ev => { ev.preventDefault();
-    const ids = varias ? [...document.querySelectorAll("#f-vd [data-nv]")].filter(x => x.checked).map(x => Number(x.dataset.nv)) : [l[0].id];
+    const ids = varias ? [...document.querySelectorAll("#f-vd [data-nv]")].filter(x => x.checked).map(x => Number(x.dataset.nv)) : acao === "parcial" ? l.map(e => e.id) : [l[0].id];
     if (!ids.length) { $("#vd-msg").textContent = "Marque pelo menos uma nota."; return; }
     if (exige() && !foto) { $("#vd-msg").textContent = "Esse motivo pede uma foto do local."; return; }
+    const itens = {}, st = {};
+    if (acao === "parcial") {
+      document.querySelectorAll("#f-vd [data-dv]").forEach(i => { const v = Number(i.value); if (v > 0) { const [id, n] = i.dataset.dv.split("|"); (itens[id] ||= []).push({ n: Number(n), qtd: v }); } });
+      for (const e of l) st[e.id] = e.entrega_itens?.length ? sitParcial(e, itens[e.id] || []) : "parcial";
+      const sts = Object.values(st), erro = sts.every(x => x === "entregue") ? "Marque o que voltou." : sts.every(x => x === "nao_entregue") ? "Voltou tudo: cancele e use Cliente recusou."
+        : l.some(e => !e.entrega_itens?.length) && !$("#vd-obs").value.trim() ? "Nota sem a lista de itens: escreva na observação o que voltou." : "";
+      if (erro) { $("#vd-msg").textContent = erro; return; } }
     const b = ev.submitter || $("#f-vd .bt:last-child"); b.disabled = true; b.textContent = "Salvando…";
     const item = { tipo: "vendedor_" + acao, por: eu.id, ids, em: new Date().toISOString(), recebeu: $("#vd-rec")?.value.trim() || null,
-      ...(acao === "recusa" ? { motivo_id: Number($("#vd-mot").value), obs: $("#vd-obs").value.trim() || null, foto } : {}), com: document.querySelector("#f-vd [name=vd-com]:checked")?.value || null };
+      ...(acao === "parcial" ? { itens, st } : {}), ...(falha ? { motivo_id: Number($("#vd-mot").value), obs: $("#vd-obs").value.trim() || null, foto } : {}), com: document.querySelector("#f-vd [name=vd-com]:checked")?.value || null };
     const f = lerFila(); f.push(item); gravarFila(f); recusada = null;
     const naFila = () => lerFila().some(x => x.por === eu.id && x.em === item.em);
     await enviarFila(true); if (naFila()) await enviarFila(true); // a primeira pode ter pegado um envio que já estava em curso
     fecharModal();
     if (naFila()) toast("Sem sinal: ficou guardado neste aparelho e vai ser enviado sozinho.", 6000);
-    else if (recusada?.em !== item.em) toast({ retirar: "Retirada registrada. A mercadoria está com você.", entregar: "Entrega registrada.", recusa: "Recusa registrada. A logística foi avisada.", devolveu: "Devolução registrada.", desfazer: "Desfeito." }[acao]);
+    else if (recusada?.em !== item.em) toast({ retirar: "Retirada registrada. A mercadoria está com você.", entregar: "Entrega registrada.", recusa: "Recusa registrada. A logística foi avisada.", parcial: "Entrega parcial registrada. A logística foi avisada.", devolveu: "Devolução registrada.", desfazer: "Desfeito." }[acao]);
     desenhar(); });
 }
 setInterval(() => { if (eu?.papel === "vendedor" && aba === "hoje" && $("#modal").hidden && !document.hidden) desenhar(); }, 30000);
@@ -1172,7 +1189,7 @@ async function telaVolta() {
     const volt = `<p>Voltou: ${itensTxt(n.voltou) || (n.voltou?.length ? "<b>nada</b>" : "a nota inteira")}. <span class="pequeno">Conferido por ${esc(n.volta_nome || "—")} em ${horaBR(n.volta_em)}.</span></p>${dif.length ? `<p class="erro"><b>Diferença:</b> ${dif.map(v => { const i = n.itens.find(x => x.n === v.n); return `${esc(v.descricao || v.codigo)}: motorista informou ${qtdCurta(i.esperada)}, voltou ${qtdCurta(v.qtd)} ${esc(v.un || "")}`; }).join("; ")}.</p>` : ""}`;
     const nada = n.voltou?.length && !n.voltou.some(v => v.qtd > 0);
     return `<section class="cartao parada ${n.destino ? "entregue" : n.status}">${cab}${sit}${volt}
-      ${n.destino ? `<p><b>Destino: ${NOME_DESTINO[n.destino]}.</b>${n.destino === "reentregar" ? " Já está em Montar carga." : ""}</p>` : g ? `<p style="margin-bottom:4px"><b>O que fazer com esta nota?</b></p><div class="fila">${nada ? "" : `<button class="bt" data-dest="reentregar" data-n="${n.id}">Entregar de novo</button>`}<button class="bt sec" data-dest="devolver" data-n="${n.id}">Devolver</button>${n.status === "nao_entregue" ? `<button class="bt sec" data-dest="cancelar" data-n="${n.id}">Cancelar a nota</button>` : ""}</div>` : `<p class="pequeno">Conferida. O destino é com a logística.</p>`}
+      ${n.destino ? `<p><b>Destino: ${NOME_DESTINO[n.destino]}.</b>${n.destino === "reentregar" ? ` ${n.status === "parcial" ? "A sobra já" : "Já"} está em Montar carga.` : ""}</p>` : g ? `<p style="margin-bottom:4px"><b>O que fazer com esta nota?</b></p><div class="fila">${nada ? "" : `<button class="bt" data-dest="reentregar" data-n="${n.id}">Entregar de novo</button>`}<button class="bt sec" data-dest="devolver" data-n="${n.id}">Devolver</button>${n.status === "nao_entregue" ? `<button class="bt sec" data-dest="cancelar" data-n="${n.id}">Cancelar a nota</button>` : ""}</div>` : `<p class="pequeno">Conferida. O destino é com a logística.</p>`}
       ${g ? `<p class="pequeno" style="margin:6px 0 0"><button class="link" data-desf="${n.id}">${n.destino ? "mudar o destino" : "conferir de novo"}</button></p>` : ""}</section>`; };
   tela.innerHTML = `<h1>Volta</h1><p class="sub">Confira o que voltou no caminhão${g ? ", decida o destino de cada nota e feche a viagem" : ""}.</p>
     ${r.viagens.map(v => { const aberto = telaVolta.ab?.has(v.id) ?? (!!v.chegou_em || v.data < hj); return `<details class="cartao" data-v="${v.id}" ${aberto ? "open" : ""}><summary><b>${nomeCarga(v)}</b><div class="pequeno">${v.fechada_em ? "Viagem já fechada, com nota nova para decidir" : v.chegou_em ? "Chegou às " + horaBR(v.chegou_em) : v.saiu_em ? "Ainda na rua, saiu às " + horaBR(v.saiu_em) : "Sem registro de saída"} · ${v.entregues} de ${v.total} entregues${v.com_vendedor ? ` · ${v.com_vendedor} com o vendedor` : ""}${v.abertas ? ` · <b>${plural(v.abertas, "nota para decidir", "notas para decidir")}</b>` : ""}</div></summary>
