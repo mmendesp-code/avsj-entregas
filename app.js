@@ -171,7 +171,8 @@ function ouvirAvisos() {
 function desenhar() {
   const f = { rota: telaRota, avisos: telaAvisos, clientes: telaClientesVendedor, painel: telaPainel, romaneio: telaRomaneio, importar: telaImportar, montar: telaMontar, rotas: telaRotas, pesos: telaPesos, custos: telaCustos, cargasteste: telaCargasTeste, pessoas: telaPessoas, conta: telaConta, pesagem: telaPesagem, tv: telaTv, faturar: telaFaturar, mapa: async () => (await carregarMapa()).tv() }[aba];
   document.body.classList.toggle("na-tv", aba === "tv" || aba === "mapa");
-  tela.innerHTML = `<p class="carregando">Carregando…</p>`;
+  // a rota já aberta fica na tela até a nova chegar: apagar antes fazia o celular voltar ao topo a cada marcação
+  if (!(aba === "rota" && $("#paradas"))) tela.innerHTML = `<p class="carregando">Carregando…</p>`;
   f().catch(e => { console.error(e); tela.innerHTML = `<p class="erro">Não consegui carregar: ${esc(e.message || e)}</p>`; });
 }
 
@@ -216,8 +217,10 @@ function linhaDev(it, qtd) { // item da nota -> linha da devolução; kg proporc
   return { n_item: it.n_item, codigo: it.codigo, descricao: it.descricao, unidade: it.unidade, qtd_nota: q, qtd, kg };
 }
 async function telaRota() {
+  const vez = telaRota.vez = (telaRota.vez || 0) + 1, primeira = !$("#paradas");
   let pacote, offline = false;
   if (navigator.onLine) { try { await enviarFila(); pacote = await baixarRota(); } catch (e) { console.warn(e); offline = true; } } else offline = true;
+  if (vez !== telaRota.vez) return; // já há uma atualização mais nova a caminho
   if (offline) pacote = lerRotaCache();
   if (!pacote) { tela.innerHTML = `<h1>Minha rota</h1><p class="vazio">Sem internet e a rota ainda não foi baixada neste celular. Abra o app uma vez com sinal (ou Wi-Fi) antes de sair.</p>`; return; }
   const cargas = pacote.cargas;
@@ -242,7 +245,12 @@ async function telaRota() {
     ${saida ? `<p class="pequeno">Saiu da empresa às <b>${horaBR(saida)}</b>. Ainda pode mudar a ordem, mas a mudança fica registrada para a logística.</p>`
       : `<div class="cartao"><p class="pequeno" style="margin-top:0">Acerte a ordem das paradas <b>antes de carregar</b> (a primeira entrega entra por último no caminhão). Use as setas ou escolha a posição. Quando sair, toque abaixo.</p><button class="bt" id="r-saiu">Saí da empresa</button></div>`}
     <div id="paradas">${paradas.map((p, i) => cartaoParada(p, i, paradas.length)).join("")}</div>`;
-  if (CONFIG.mapa && saida) carregarMapa().then(m => { if (aba === "rota" && telaRota.sel === sel.id && $("#paradas") && !$("#gps-cartao")) m.motorista({ carga: sel.id, saida, rota: sel.regiao || "" }); }).catch(e => console.warn(e));
+  const mapa = CONFIG.mapa && saida && carregarMapa().then(m => { if (aba === "rota" && telaRota.sel === sel.id && $("#paradas") && !$("#gps-cartao")) m.motorista({ carga: sel.id, saida, rota: sel.regiao || "" }); }).catch(e => console.warn(e));
+  const de = telaRota.marcou; telaRota.marcou = null;
+  if (de || (primeira && saida && feitas + voltar)) { // marcou uma parada, ou reabriu o app no meio da rota: para na próxima entrega
+    const ir = () => irParaProxima(paradas, de); ir();
+    const y = scrollY; if (mapa) mapa.then(() => { if (vez === telaRota.vez && Math.abs(scrollY - y) < 5) ir(); }); // o cartão da localização entra depois e empurra a lista
+  }
   $("#sel-carga")?.addEventListener("change", e => { telaRota.sel = Number(e.target.value); desenhar(); });
   $("#r-saiu")?.addEventListener("click", async () => { if (!confirm("Confirmar que saiu da empresa agora? Depois disso a ordem ainda pode mudar, mas fica registrada.")) return;
     const f = lerFila().filter(x => !(x.tipo === "saida" && x.carga === sel.id)); f.push({ tipo: "saida", carga: sel.id, em: new Date().toISOString() }); gravarFila(f);
@@ -250,6 +258,15 @@ async function telaRota() {
   tela.querySelectorAll("[data-pos]").forEach(s => s.addEventListener("change", () => acaoParada("pos", paradas[Number(s.dataset.pos)], paradas, Number(s.dataset.pos), Number(s.value))));
   tela.querySelectorAll("[data-acao]").forEach(b => b.addEventListener("click", () => acaoParada(b.dataset.acao, paradas[Number(b.dataset.i)], paradas, Number(b.dataset.i))));
 }
+function irParaProxima(paradas, de) { // a pendente seguinte; se não houver, a primeira pendente que ficou para trás; depois, as de retornar; senão, o topo
+  const i = de ? paradas.findIndex(p => p.entregas.some(e => e.id === de)) : -1;
+  let k = paradas.findIndex((p, j) => j > i && p.status === "pendente");
+  if (k < 0) k = paradas.findIndex(p => p.status === "pendente");
+  if (k < 0) k = paradas.findIndex(p => p.status === "retornar");
+  const el = tela.querySelectorAll("#paradas > .parada")[k];
+  scrollTo(0, el ? el.getBoundingClientRect().top + scrollY - ($("header")?.offsetHeight || 0) - 8 : 0);
+}
+function travarRota(sim = true) { const l = $("#paradas"); if (l) { l.inert = sim; l.style.opacity = sim ? .5 : ""; } } // evita toque dobrado enquanto grava
 function agruparParadas(ents) {
   const m = new Map();
   for (const e of ents) {
@@ -301,11 +318,11 @@ async function acaoParada(acao, p, paradas, i, pos) {
     if (acao === "pos") { const [x] = paradas.splice(i, 1); paradas.splice(j, 0, x); } else [paradas[i], paradas[j]] = [paradas[j], paradas[i]];
     const ups = []; paradas.forEach((pp, k) => pp.entregas.forEach(e => ups.push({ id: e.id, ordem: (k + 1) * 10 })));
     const f = lerFila().filter(x => x.tipo !== "ordem" || x.carga !== telaRota.sel); f.push({ tipo: "ordem", carga: telaRota.sel, ups }); gravarFila(f);
-    await enviarFila(true); return desenhar();
+    travarRota(); await enviarFila(true); return desenhar();
   }
   if (acao === "entregue") {
     if (p.status === "entregue") { toast("Já está como entregue."); return; }
-    const gps = await pegarGPS();
+    travarRota(); const gps = await pegarGPS();
     return salvarParada({ ids: p.entregas.map(e => e.id), status: "entregue", motivo_id: null, observacao: null, foto: null, gps, em: new Date().toISOString() });
   }
   formularioFalha(acao, p);
@@ -413,6 +430,7 @@ async function gravarParada(item) {
   if (gravadas.length < item.ids.length) { const e = new Error("carga de outro motorista"); e.recusada = true; throw e; }
 }
 async function salvarParada(item) {
+  telaRota.marcou = item.ids[0]; travarRota();
   const f = lerFila(); f.push(item); gravarFila(f);
   const enviadas = await enviarFila(true);
   toast(enviadas ? NOME_STATUS[item.status] + " registrado." : "Sem sinal: ficou guardado no celular e vai ser enviado sozinho quando tiver sinal.", enviadas ? 3500 : 6000);
