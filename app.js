@@ -566,7 +566,7 @@ function secaoVendedor(e) {
   if (comVendedor(e)) return e.retirada_por === eu.id ? "comigo" : "rua";
   return ["pendente", "retornar"].includes(e.status) ? "rua" : e.status === "entregue" ? "entregue" : "problema";
 }
-const VD_SECOES = [["comigo", "Comigo, para entregar"], ["devolver", "Comigo, para devolver"], ["rua", "Com o motorista"], ["problema", "Não entregues e parciais"], ["entregue", "Entregues hoje"], ["espera", "Aguardando carga"]];
+const VD_SECOES = [["comigo", "Comigo, para entregar"], ["devolver", "Comigo, para devolver"], ["rua", "Com o motorista"], ["problema", "Não entregues e parciais"], ["entregue", "Entregues hoje"], ["espera", "Aguardando caminhão"]];
 async function telaVendedor() {
   const vez = telaVendedor.vez = (telaVendedor.vez || 0) + 1;
   let pacote = null, offline = !navigator.onLine;
@@ -596,7 +596,7 @@ async function telaVendedor() {
   tela.querySelectorAll("details[data-rota]").forEach(d => d.addEventListener("toggle", () => VD.abertas[d.open ? "add" : "delete"](d.dataset.rota)));
   tela.querySelectorAll("[data-vac]").forEach(b => b.addEventListener("click", () => acaoVendedor(b.dataset.vac, VD.grupos.get(b.dataset.g))));
   tela.querySelectorAll("[data-vver]").forEach(b => b.addEventListener("click", () => { const e = VD.grupos.get(b.dataset.g).l.find(x => String(x.id) === b.dataset.vver);
-    detalheEntrega({ ...e, sit: e.carga_id ? sitEntrega(e) : "aguardando" }, { aguardando: "Aguardando carga", ...NOME_STATUS, pendente: "Na rota" }).catch(() => { fecharModal(); toast("Sem internet para abrir os detalhes."); }); }));
+    detalheEntrega({ ...e, sit: e.carga_id ? sitEntrega(e) : "aguardando" }, { aguardando: "Aguardando caminhão", ...NOME_STATUS, pendente: "Na rota" }).catch(() => { fecharModal(); toast("Sem internet para abrir os detalhes."); }); }));
 }
 const ABERTA = p => p.status === "pendente" || p.status === "retornar";
 function cartaoVendedor(g) {
@@ -607,7 +607,7 @@ function cartaoVendedor(g) {
     rua: e.retirada_em ? `Está com ${esc(e.retirada_nome || "outro vendedor")} desde ${horaBR(e.retirada_em)}.` : `${mot}<br>${carga?.saiu_em ? `Saiu ${horaBR(carga.saiu_em)}. ${e.status === "retornar" ? "O motorista vai voltar a passar." : i < 0 ? "" : antes ? `Faltam ${plural(antes, "parada", "paradas")} antes desta.` : "É a próxima parada."}` : `Ainda não registrou a saída.${i < 0 ? "" : ` Parada ${i + 1} de ${ps.length}.`}`}`,
     problema: `${horaBR(e.marcado_em)} · ${mot}${e.motivos ? `<br>Motivo: <b>${esc(e.motivos.descricao)}</b>` : ""}${e.observacao ? `<br>${esc(e.observacao)}` : ""}${e.status === "parcial" ? l.filter(x => x.devolucao?.length).map(x => `<br>${esc(textoDevolucao(x))}`).join("") : ""}${e.devolucao_com ? `<br><b>${esc(devolucaoCom(e))}.</b>` : ""}`,
     entregue: `${horaBR(e.marcado_em)} · ${e.retirada_em ? "entregue por " + esc(e.retirada_nome || "vendedor") : mot}${e.observacao ? `<br>${esc(e.observacao)}` : ""}`,
-    espera: carga ? `Carga de ${dataBR(carga.data)} · ${mot}` : e.nota_k2 ? "Com nota, ainda sem carga." : "Pedido recebido, ainda sem carga." }[s];
+    espera: carga ? `Carga de ${dataBR(carga.data)} · ${mot}` : `${e.nota_k2 ? "Nota emitida" : "Pedido na empresa"}, ainda sem caminhão definido. A retirada abre quando ele entrar numa carga.` }[s];
   return `<div class="cartao ent ${s === "comigo" ? "com_vendedor" : s === "espera" ? "" : sitEntrega(e)}">
     <h3>${esc(c.nome || "Cliente")}</h3><div class="end">${esc(s === "comigo" ? enderecoTexto(c) : [c.bairro, c.cidade].filter(Boolean).join(" · "))}</div>
     <p>${txt}</p>
@@ -677,7 +677,7 @@ async function telaClientesVendedor() {
   const { data } = await sb.from("entregas").select("*, clientes(nome,cidade,uf,bairro,endereco,cnpj), cargas(data,placa), empresas(nome,sigla), motivos(descricao)")
     .or(`and(emissao.gte.${st.de},emissao.lte.${st.ate}),and(emissao.is.null,pedido_em.gte.${st.de},pedido_em.lt.${addDias(st.ate, 1)})`).order("emissao", { ascending: false }).limit(1000);
   const todas = (data || []).map(e => ({ ...e, sit: !e.carga_id ? "aguardando" : sitEntrega(e) }));
-  const NOME_SIT = { aguardando: "Aguardando carga", ...NOME_STATUS, pendente: "Na rota" };
+  const NOME_SIT = { aguardando: "Aguardando caminhão", ...NOME_STATUS, pendente: "Na rota" };
   const b = st.busca.trim().toLowerCase();
   const l = todas.filter(e => (!st.emp || String(e.empresa_id) === st.emp) && (!b || (e.clientes?.nome || "").toLowerCase().includes(b) || docEnt(e).toLowerCase().includes(b))
     && (!st.sit || (st.sit === "problema" ? ["nao_entregue", "parcial", "retornar"].includes(e.sit) : e.sit === st.sit)));
@@ -690,7 +690,7 @@ async function telaClientesVendedor() {
       <button class="rbox ${st.sit === "entregue" ? "ativo" : ""}" data-sit="entregue"><b>${cont("entregue")}</b>entregues</button>
       <button class="rbox nao ${st.sit === "problema" ? "ativo" : ""}" data-sit="problema"><b>${probl}</b>com problema</button>
       <button class="rbox ${st.sit === "pendente" ? "ativo" : ""}" data-sit="pendente"><b>${cont("pendente")}</b>na rota</button>
-      <button class="rbox ${st.sit === "aguardando" ? "ativo" : ""}" data-sit="aguardando"><b>${cont("aguardando")}</b>aguardando carga</button>
+      <button class="rbox ${st.sit === "aguardando" ? "ativo" : ""}" data-sit="aguardando"><b>${cont("aguardando")}</b>aguardando caminhão</button>
     </div>
     <div class="cartao"><div class="fila" style="flex-wrap:wrap">
       <div><label for="v-de">Emissão de</label><input type="date" id="v-de" value="${st.de}"></div>
@@ -719,7 +719,7 @@ async function detalheEntrega(e, NOME_SIT) {
   abrirModal(`<h2>${esc(c.nome)}</h2>
     <p class="pequeno">${esc(enderecoTexto(c))}${c.cnpj ? " · " + esc(c.cnpj) : ""}</p>
     <p><span class="selo ${e.sit}">${NOME_SIT[e.sit]}</span> ${esc(e.empresas?.nome || "")} · ${esc(docEnt(e))} · ${brl(e.valor)}</p>
-    <p class="pequeno">${e.emissao ? "Emitida " + dataBR(e.emissao) : "Pedido de " + dataBR(diaDoc(e)) + ", ainda sem nota"} · ${e.carga_id ? `viagem ${dataBR(e.cargas?.data)}` : "aguardando carga"}${e.marcado_em ? ` · marcado ${horaBR(e.marcado_em)}` : ""}</p>
+    <p class="pequeno">${e.emissao ? "Emitida " + dataBR(e.emissao) : "Pedido de " + dataBR(diaDoc(e)) + ", ainda sem nota"} · ${e.carga_id ? `viagem ${dataBR(e.cargas?.data)}` : "ainda sem caminhão"}${e.marcado_em ? ` · marcado ${horaBR(e.marcado_em)}` : ""}</p>
     ${e.motivos || e.observacao ? `<p>Motivo: <b>${esc(e.motivos?.descricao || "não informado")}</b>${e.observacao ? `<br>${esc(e.observacao)}` : ""}${e.devolucao_com ? `<br><b>${esc(devolucaoCom(e))}</b>` : ""}</p>` : ""}
     ${e.devolucao?.length ? `<h3>O que voltou</h3><div class="scroll"><table><thead><tr><th>Produto</th><th class="v">Na nota</th><th class="v">Voltou</th><th class="v">Kg</th></tr></thead><tbody>${e.devolucao.map(x => `<tr><td>${esc(x.descricao || x.codigo)}</td><td class="v">${esc(qtdTxt(Number(x.qtd_nota), x.unidade))}</td><td class="v">${esc(qtdTxt(Number(x.qtd), x.unidade))}</td><td class="v">${x.kg == null ? "—" : num(x.kg, 1)}</td></tr>`).join("")}<tr><td colspan="3"><b>Total</b></td><td class="v"><b>${num(somaDev(e.devolucao), 1)}</b></td></tr></tbody></table></div>` : ""}
     ${foto ? `<img alt="Foto do local" style="width:100%;border-radius:12px" src="${foto}">` : ""}
