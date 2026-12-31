@@ -2,7 +2,7 @@
 // Usa o mesmo app.js da operação, apontado para outro banco (projeto avsj-treino), com pessoas, clientes e pedidos inventados.
 // Não há Velis, K2 nem Santa Massa aqui: as chamadas que iriam ao Velis são trocadas por treino_ler, que só renova o horário.
 {
-window.CONFIG = { url: "https://hffuzzqrevlimvlfcszg.supabase.co", chave: "sb_publishable_RubEMDBlZK_E1Il81HqATA_pqQ0impY", bucket: "fotos-entregas", treino: true, retirada: true, etapas: true,
+window.CONFIG = { url: "https://hffuzzqrevlimvlfcszg.supabase.co", chave: "sb_publishable_RubEMDBlZK_E1Il81HqATA_pqQ0impY", bucket: "fotos-entregas", treino: true, retirada: true, etapas: true, fotoRecusa: true,
   // TV do mapa: o celular é o TRA1A01; os outros três andam sozinhos em estradas de verdade
   mapa: { treino: { real: "TRA1A01", rotas: { TRA1A01: "Cruzeiro", VEL2B02: "Campos do Jordão", SOL3C03: "Taubaté / Pinda", MAR4D04: "São José" } } } };
 const PAPEIS = {
@@ -125,7 +125,7 @@ function pintarPainel(cli, est) {
       ${passo("Celular", "No alto da tela, toque em “trocar de tela” e abra o <b>Motorista</b>, ou leia o QR dele.", "aparece a carga de Cruzeiro, com 6 paradas.")}
       ${passo("Celular", "Mude a ordem de uma parada e toque em <b>Saí da empresa</b>.", "no Gerente, em Romaneio, escolha a carga de Cruzeiro: ela mostra a hora da saída.")}
       ${passo("Celular", "Marque a primeira parada como <b>Entregue</b>.", "a barra da rota anda.")}
-      ${passo("Celular", "Na segunda, toque em <b>Não entregue</b>, motivo “Estabelecimento fechado”.", "o app exige foto. Depois de salvar, o Gerente recebe o aviso, com a foto, em Avisos.")}
+      ${passo("Celular", "Na segunda, toque em <b>Não entregue</b>, motivo “Estabelecimento fechado”.", "o app exige a foto, seja qual for o motivo. Se a câmera falhar, escolha o porquê logo abaixo. Depois de salvar, o Gerente recebe o aviso, com a foto, em Avisos.")}
       ${passo("Celular", "Na terceira, toque em <b>Entregou só uma parte?</b>, escolha o motivo <b>Fora do horário de recebimento</b> e informe o que voltou.", "o Gerente vê o produto e os quilos que voltaram.")}
       ${passo("Celular", "Ligue o modo avião e marque a quarta como <b>Entregue</b>. Depois desligue o modo avião.", "fica “aguardando sinal” e é enviada sozinha quando o sinal volta.")}
       ${passo("Celular", "Na quinta, toque em <b>Retornar</b> e, depois, em Entregue.", "a parada continua na rota até ser resolvida.")}
@@ -146,7 +146,7 @@ function pintarPainel(cli, est) {
       ${passo("Celular", "No <b>Motorista</b>, toque em <b>Saí da empresa</b> e marque a primeira parada como Entregue.", "em até 30 segundos o Vendedor mostra a saída e quantas paradas faltam antes de cada cliente.")}
       ${passo("Vendedor", "Na <b>PIZZARIA VADINHO</b>, toque em <b>Retirei com o motorista</b>, confira os itens e confirme.", "ela passa para “Comigo, para entregar”. No celular do motorista, a parada mostra que a Malu retirou e fica sem botões, em até 2 minutos.")}
       ${passo("Vendedor", "Toque em <b>Entreguei ao cliente</b>, escreva quem recebeu e confirme.", "vai para “Entregues hoje”. No Gerente, o Painel conta como entregue.")}
-      ${passo("Vendedor", "Retire a <b>LANCHONETE PEDRO BALA</b>, toque em <b>Cliente recusou</b>, escolha o motivo e marque <b>Comigo, vou devolver depois</b>.", "se o motivo pedir, o app exige a foto. O Gerente recebe o aviso e vê que a mercadoria está com a Malu.")}
+      ${passo("Vendedor", "Retire a <b>LANCHONETE PEDRO BALA</b>, toque em <b>Cliente recusou</b>, escolha o motivo e marque <b>Comigo, vou devolver depois</b>.", "o app exige a foto. Se a câmera falhar, escolha o porquê logo abaixo. O Gerente recebe o aviso e vê que a mercadoria está com a Malu.")}
       ${passo("Vendedor", "Toque em <b>Devolvi a mercadoria</b> e em <b>Devolvi ao motorista</b>.", "no celular do motorista, a parada diz que a mercadoria voltou para ele levar à empresa.")}
       ${passo("Vendedor", "Retire o <b>BAR VESUVIO</b>, toque em <b>Entregou só uma parte?</b>, informe o que voltou, o motivo e com quem ficou.", "a entrega aparece como Parcial, com o que voltou.")}
       ${passo("Vendedor", "Na mesma entrega, toque em <b>Marquei errado</b> e depois em <b>Desfazer retirada</b>.", "a parada volta para a rota do motorista.")}

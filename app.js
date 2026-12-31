@@ -350,6 +350,14 @@ async function acaoParada(acao, p, paradas, i, pos) {
   }
   formularioFalha(acao, p);
 }
+// Foto obrigatória em toda não entrega (CONFIG.fotoRecusa). Se não der para tirar, a pessoa diz por quê e segue: ninguém fica preso na porta do cliente
+const SEM_FOTO = ["a câmera não funcionou", "o cliente não deixou fotografar", "não era seguro fotografar"];
+const exigeFoto = m => !!CONFIG.fotoRecusa || !!m?.exige_foto;
+const blocoSemFoto = id => CONFIG.fotoRecusa ? `<div id="${id}" hidden><label for="${id}-m">Não deu para tirar a foto?</label><select id="${id}-m"><option value="">Escolha só se não deu</option>${SEM_FOTO.map(t => `<option value="${t}">${t[0].toUpperCase() + t.slice(1)}</option>`).join("")}</select></div>` : "";
+const porqueSemFoto = (id, foto) => !foto && !$("#" + id)?.hidden && $(`#${id}-m`)?.value || "";
+const obsSemFoto = (pq, obs) => (pq ? `Sem foto: ${pq}.${obs ? " " + obs : ""}` : obs) || null;
+function avisarFoto(rot, id, exige, foto) { $("#" + rot).textContent = exige ? (CONFIG.fotoRecusa ? "(obrigatória)" : "(obrigatória para este motivo)") : "(opcional)"; if ($("#" + id)) $("#" + id).hidden = !exige || !!foto; }
+const pedeFoto = () => CONFIG.fotoRecusa ? "Tire a foto. Se não deu, escolha o porquê logo abaixo dela." : "Esse motivo pede uma foto do local.";
 function formularioFalha(status, p) {
   const titulo = { parcial: "Entrega parcial", retornar: "Retornar depois", nao_entregue: "Não entregue" }[status];
   const pedeMot = status === "nao_entregue" || CONFIG.etapas && status === "parcial", temItens = p.entregas.some(e => e.entrega_itens?.length);
@@ -358,19 +366,19 @@ function formularioFalha(status, p) {
     <form id="f-falha">
       ${status === "retornar" ? `<p class="pequeno">A parada continua na rota para você passar de novo. Quando voltar, marque Entregue ou Não entregue.</p>` : ""}
       <label for="ff-mot">Motivo${pedeMot ? "" : " (opcional)"}</label>
-      <select id="ff-mot" ${pedeMot ? "required" : ""}><option value="">Escolha…</option>${motivos.map(m => `<option value="${m.id}" data-foto="${m.exige_foto}">${esc(m.descricao)}</option>`).join("")}</select>
+      <select id="ff-mot" ${pedeMot ? "required" : ""}><option value="">Escolha…</option>${motivos.map(m => `<option value="${m.id}">${esc(m.descricao)}</option>`).join("")}</select>
       ${status === "parcial" ? blocoItensDev(p) : status === "nao_entregue" ? resumoTudoVolta(p) : ""}
       <label for="ff-obs">${status === "parcial" ? "Observação" : obsLabel}${status === "parcial" && !(CONFIG.etapas && temItens) ? ' <span class="pequeno">(obrigatória se não marcar itens)</span>' : ""}</label>
       <textarea id="ff-obs"></textarea>
       <label for="ff-foto">Foto <span id="ff-fobr">(opcional)</span></label>
       <input id="ff-foto" type="file" accept="image/*" capture="environment">
-      <div class="prev" id="ff-prev"></div>
+      <div class="prev" id="ff-prev"></div>${blocoSemFoto("ff-sem")}
       <p class="erro" id="ff-msg"></p>
       <div class="fila"><button class="bt sec" type="button" id="ff-canc">Cancelar</button><button class="bt ${status === "parcial" ? "par" : status === "retornar" ? "ret" : "nao"}" type="submit">Salvar</button></div>
     </form>`);
   let foto = null;
-  const exige = () => status === "nao_entregue" && $("#ff-mot").selectedOptions[0]?.dataset.foto === "true";
-  $("#ff-mot").addEventListener("change", () => $("#ff-fobr").textContent = exige() ? "(obrigatória para este motivo)" : "(opcional)");
+  const exige = () => status === "nao_entregue" && exigeFoto(motivos.find(m => m.id === Number($("#ff-mot").value)));
+  const rotFoto = () => avisarFoto("ff-fobr", "ff-sem", exige(), foto); rotFoto(); $("#ff-mot").addEventListener("change", rotFoto);
   $("#ff-canc").addEventListener("click", fecharModal);
   const lerDev = () => { const dev = {}; tela.ownerDocument.querySelectorAll("#f-falha [data-dv]").forEach(inp => {
       const v = Number(String(inp.value).replace(",", ".")); if (!(v > 0)) return;
@@ -382,13 +390,14 @@ function formularioFalha(status, p) {
   totalDev();
   $("#ff-foto").addEventListener("change", async e => {
     const f = e.target.files[0]; if (!f) return;
-    $("#ff-prev").textContent = "Preparando a foto…";
-    foto = await reduzirFoto(f);
-    $("#ff-prev").innerHTML = `<img alt="Foto anexada" src="${foto}">`;
+    foto = null; $("#ff-prev").textContent = "Preparando a foto…";
+    try { foto = await reduzirFoto(f); if ($("#ff-prev")) $("#ff-prev").innerHTML = `<img alt="Foto anexada" src="${foto}">`; } catch { if ($("#ff-prev")) $("#ff-prev").textContent = "Não consegui ler esta foto. Tire outra."; }
+    if ($("#ff-fobr")) rotFoto();
   });
   $("#f-falha").addEventListener("submit", async e => {
     e.preventDefault();
-    if (exige() && !foto) { $("#ff-msg").textContent = "Esse motivo pede uma foto do local."; return; }
+    const semFoto = porqueSemFoto("ff-sem", foto);
+    if (exige() && !foto && !semFoto) { $("#ff-msg").textContent = pedeFoto(); return; }
     let dev = null;
     if (status === "parcial") { dev = lerDev(); if (!Object.keys(dev).length) { dev = null; if (CONFIG.etapas && temItens) { $("#ff-msg").textContent = "Marque o que voltou."; return; } if (!$("#ff-obs").value.trim()) { $("#ff-msg").textContent = "Marque o que voltou ou escreva na observação."; return; } } }
     // Etapas: numa parada com várias notas, a que não teve sobra foi entregue e a que voltou inteira não foi
@@ -399,7 +408,7 @@ function formularioFalha(status, p) {
     if (status === "nao_entregue") { dev = {}; for (const e of p.entregas) if (e.entrega_itens?.length) dev[e.id] = e.entrega_itens.map(it => linhaDev(it, Number(it.quantidade || 0))); if (!Object.keys(dev).length) dev = null; }
     const btn = e.submitter; btn.disabled = true; btn.textContent = "Salvando…";
     const gps = await pegarGPS();
-    await salvarParada({ ids: p.entregas.map(x => x.id), status, motivo_id: Number($("#ff-mot").value) || null, observacao: $("#ff-obs").value.trim() || null, foto, gps, em: new Date().toISOString(), dev, ...(Object.keys(st).length ? { st } : {}) });
+    await salvarParada({ ids: p.entregas.map(x => x.id), status, motivo_id: Number($("#ff-mot").value) || null, observacao: obsSemFoto(semFoto, $("#ff-obs").value.trim()), foto, gps, em: new Date().toISOString(), dev, ...(Object.keys(st).length ? { st } : {}) });
     fecharModal();
   });
 }
@@ -636,20 +645,23 @@ function acaoVendedor(acao, g) {
     ${acao === "entregar" ? `<label for="vd-rec">Quem recebeu (opcional)</label><input id="vd-rec" maxlength="80" autocomplete="off">` : ""}
     ${falha ? `<label for="vd-mot">Motivo</label><select id="vd-mot" required><option value="">Escolha…</option>${motivos.map(m => `<option value="${m.id}">${esc(m.descricao)}</option>`).join("")}</select>
       <label for="vd-obs">Observação</label><textarea id="vd-obs"></textarea>
-      <label for="vd-foto">Foto <span id="vd-fobr">(opcional)</span></label><input id="vd-foto" type="file" accept="image/*" capture="environment"><div class="prev" id="vd-prev"></div>` : ""}
+      <label for="vd-foto">Foto <span id="vd-fobr">(opcional)</span></label><input id="vd-foto" type="file" accept="image/*" capture="environment"><div class="prev" id="vd-prev"></div>${blocoSemFoto("vd-sem")}` : ""}
     ${falha || acao === "devolveu" ? `<fieldset class="devol"><legend>Com quem ficou a mercadoria?</legend>${[["vendedor", "Comigo, vou devolver depois"], ["motorista", "Devolvi ao motorista"], ["empresa", "Deixei na empresa"]].filter(([k]) => falha || k !== "vendedor").map(([k, n]) => `<label class="chk"><input type="radio" name="vd-com" value="${k}" required> ${n}</label>`).join("")}</fieldset>` : ""}
     <p class="erro" id="vd-msg" role="alert"></p>
     <div class="fila"><button class="bt sec" type="button" id="vd-c">Cancelar</button><button class="bt ${{ entregar: "ok", recusa: "nao", parcial: "par" }[acao] || ""}">${{ retirar: "Confirmar retirada", entregar: "Confirmar entrega", recusa: "Registrar recusa", parcial: "Registrar parcial", devolveu: "Confirmar devolução", desfazer: "Desfazer" }[acao]}</button></div></form>`);
   $("#vd-c").addEventListener("click", fecharModal);
-  let foto = null; const exige = () => acao === "recusa" && !!motivos.find(m => m.id === Number($("#vd-mot")?.value))?.exige_foto;
+  let foto = null; const exige = () => acao === "recusa" && exigeFoto(motivos.find(m => m.id === Number($("#vd-mot")?.value)));
+  const rotFoto = () => avisarFoto("vd-fobr", "vd-sem", exige(), foto); if (falha) rotFoto();
   document.querySelectorAll("#f-vd [data-tudo]").forEach(b => b.addEventListener("click", () => { const i = document.querySelector(`#f-vd [data-dv="${b.dataset.tudo}"]`); i.value = i.max; }));
-  $("#vd-mot")?.addEventListener("change", () => $("#vd-fobr").textContent = exige() ? "(obrigatória para este motivo)" : "(opcional)");
+  $("#vd-mot")?.addEventListener("change", rotFoto);
   $("#vd-foto")?.addEventListener("change", async ev => { const a = ev.target.files[0]; foto = null; $("#vd-prev").textContent = a ? "Preparando a foto…" : ""; if (!a) return;
-    try { foto = await reduzirFoto(a); if ($("#vd-prev")) $("#vd-prev").innerHTML = `<img alt="Foto anexada" src="${foto}">`; } catch { if ($("#vd-prev")) $("#vd-prev").textContent = "Não consegui ler esta foto. Tire outra."; } });
+    try { foto = await reduzirFoto(a); if ($("#vd-prev")) $("#vd-prev").innerHTML = `<img alt="Foto anexada" src="${foto}">`; } catch { if ($("#vd-prev")) $("#vd-prev").textContent = "Não consegui ler esta foto. Tire outra."; }
+    if ($("#vd-fobr")) rotFoto(); });
   $("#f-vd").addEventListener("submit", async ev => { ev.preventDefault();
     const ids = varias ? [...document.querySelectorAll("#f-vd [data-nv]")].filter(x => x.checked).map(x => Number(x.dataset.nv)) : acao === "parcial" ? l.map(e => e.id) : [l[0].id];
     if (!ids.length) { $("#vd-msg").textContent = "Marque pelo menos uma nota."; return; }
-    if (exige() && !foto) { $("#vd-msg").textContent = "Esse motivo pede uma foto do local."; return; }
+    const semFoto = porqueSemFoto("vd-sem", foto);
+    if (exige() && !foto && !semFoto) { $("#vd-msg").textContent = pedeFoto(); return; }
     const itens = {}, st = {};
     if (acao === "parcial") {
       document.querySelectorAll("#f-vd [data-dv]").forEach(i => { const v = Number(i.value); if (v > 0) { const [id, n] = i.dataset.dv.split("|"); (itens[id] ||= []).push({ n: Number(n), qtd: v }); } });
@@ -659,7 +671,7 @@ function acaoVendedor(acao, g) {
       if (erro) { $("#vd-msg").textContent = erro; return; } }
     const b = ev.submitter || $("#f-vd .bt:last-child"); b.disabled = true; b.textContent = "Salvando…";
     const item = { tipo: "vendedor_" + acao, por: eu.id, ids, em: new Date().toISOString(), recebeu: $("#vd-rec")?.value.trim() || null,
-      ...(acao === "parcial" ? { itens, st } : {}), ...(falha ? { motivo_id: Number($("#vd-mot").value), obs: $("#vd-obs").value.trim() || null, foto } : {}), com: document.querySelector("#f-vd [name=vd-com]:checked")?.value || null };
+      ...(acao === "parcial" ? { itens, st } : {}), ...(falha ? { motivo_id: Number($("#vd-mot").value), obs: obsSemFoto(semFoto, $("#vd-obs").value.trim()), foto } : {}), com: document.querySelector("#f-vd [name=vd-com]:checked")?.value || null };
     const f = lerFila(); f.push(item); gravarFila(f); recusada = null;
     const naFila = () => lerFila().some(x => x.por === eu.id && x.em === item.em);
     await enviarFila(true); if (naFila()) await enviarFila(true); // a primeira pode ter pegado um envio que já estava em curso
