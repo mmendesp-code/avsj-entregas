@@ -2,7 +2,7 @@
 // Usa o mesmo app.js da operação, apontado para outro banco (projeto avsj-treino), com pessoas, clientes e pedidos inventados.
 // Não há Velis, K2 nem Santa Massa aqui: as chamadas que iriam ao Velis são trocadas por treino_ler, que só renova o horário.
 {
-window.CONFIG = { url: "https://hffuzzqrevlimvlfcszg.supabase.co", chave: "sb_publishable_RubEMDBlZK_E1Il81HqATA_pqQ0impY", bucket: "fotos-entregas", treino: true, retirada: true, etapas: true, fotoRecusa: true,
+window.CONFIG = { url: "https://hffuzzqrevlimvlfcszg.supabase.co", chave: "sb_publishable_RubEMDBlZK_E1Il81HqATA_pqQ0impY", bucket: "fotos-entregas", treino: true, retirada: true, etapas: true, fotoRecusa: true, semFotoRevisao: true,
   // TV do mapa: o celular é o TRA1A01; os outros três andam sozinhos em estradas de verdade
   mapa: { treino: { real: "TRA1A01", rotas: { TRA1A01: "Cruzeiro", VEL2B02: "Campos do Jordão", SOL3C03: "Taubaté / Pinda", MAR4D04: "São José" } } } };
 const PAPEIS = {
@@ -147,6 +147,7 @@ function pintarPainel(cli, est) {
       ${passo("Vendedor", "Na <b>PIZZARIA VADINHO</b>, toque em <b>Retirei com o motorista</b>, confira os itens e confirme.", "ela passa para “Comigo, para entregar”. No celular do motorista, a parada mostra que a Malu retirou e fica sem botões, em até 2 minutos.")}
       ${passo("Vendedor", "Toque em <b>Entreguei ao cliente</b>, escreva quem recebeu e confirme.", "vai para “Entregues hoje”. No Gerente, o Painel conta como entregue.")}
       ${passo("Vendedor", "Retire a <b>LANCHONETE PEDRO BALA</b>, toque em <b>Cliente recusou</b>, escolha o motivo e marque <b>Comigo, vou devolver depois</b>.", "o app exige a foto. Se a câmera falhar, escolha o porquê logo abaixo. O Gerente recebe o aviso e vê que a mercadoria está com a Malu.")}
+      ${passo("Notebook", "Repita uma recusa, no Vendedor ou no Motorista, escolhendo <b>A câmera não funcionou</b> no lugar da foto. Depois abra o <b>Painel</b> do Gerente.", "aparece em “Sem foto, para revisar”, com quem registrou e quantas vezes cada um usou essa saída. Toque em <b>Marcar como revisada</b> para tirar da fila.")}
       ${passo("Vendedor", "Toque em <b>Devolvi a mercadoria</b> e em <b>Devolvi ao motorista</b>.", "no celular do motorista, a parada diz que a mercadoria voltou para ele levar à empresa.")}
       ${passo("Vendedor", "Retire o <b>BAR VESUVIO</b>, toque em <b>Entregou só uma parte?</b>, informe o que voltou, o motivo e com quem ficou.", "a entrega aparece como Parcial, com o que voltou.")}
       ${passo("Vendedor", "Na mesma entrega, toque em <b>Marquei errado</b> e depois em <b>Desfazer retirada</b>.", "a parada volta para a rota do motorista.")}
