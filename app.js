@@ -46,7 +46,7 @@ async function enviarFila(quieto) {
   })();
   try { return await enviando; } finally { enviando = null; }
 }
-addEventListener("online", enviarFila);
+addEventListener("online", () => enviarFila()); // sem passar o evento: ele valia como "quieto" e a tela seguia dizendo "aguardando sinal"
 setInterval(() => { if (eu?.papel === "motorista" && aba === "rota" && navigator.onLine && $("#modal").hidden && !document.hidden) desenhar(); }, 120000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && eu?.papel === "motorista" && aba === "rota" && navigator.onLine && $("#modal").hidden) desenhar(); });
 setInterval(enviarFila, 60000);
@@ -894,7 +894,7 @@ async function telaMontar() {
   const todas = data || [];
   const cidades = [...new Set(todas.map(e => e.clientes?.cidade).filter(Boolean))].sort();
   const vis = todas.filter(e => (!st.de || diaDoc(e) >= st.de) && (!st.ate || diaDoc(e) <= st.ate) && (!st.cidade || e.clientes?.cidade === st.cidade) && (!st.empresa || String(e.empresa_id) === st.empresa) && (!rota || naRota(rota, e.clientes, rotasL)))
-    .sort(rota ? (a, b) => compararRota(rota)(a.clientes, b.clientes) || diaDoc(a).localeComparediaDoc(b)
+    .sort(rota ? (a, b) => compararRota(rota)(a.clientes, b.clientes) || diaDoc(a).localeCompare(diaDoc(b))
       : (a, b) => ((a.clientes?.cidade || "") + (a.clientes?.nome || "") + diaDoc(a)).localeCompare((b.clientes?.cidade || "") + (b.clientes?.nome || "") + diaDoc(b)));
   // equilíbrio: cargas de hoje em diante, por dia
   const dias = [...new Set((abertas || []).filter(c => c.data >= hoje()).map(c => c.data))];

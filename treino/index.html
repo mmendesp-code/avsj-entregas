@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#4b2a86">
+<title>TREINO · Entregas</title>
+<link rel="icon" href="../icone.svg">
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="treino.css">
+</head>
+<body class="treino">
+<div id="faixa"><b>TREINO</b> <span id="faixa-txt">dados inventados, nada vai para a operação</span> <a id="faixa-volta" href="./" hidden>trocar de tela</a></div>
+<header id="topo">
+  <div class="marca">Entregas</div>
+  <nav id="abas"></nav>
+  <button id="sair" class="link" hidden>Sair</button>
+</header>
+<main id="tela"><p class="carregando">Carregando…</p></main>
+<div id="modal" hidden><div class="caixa" id="modal-caixa"></div></div>
+<div id="toast" hidden></div>
+<script src="../supabase.js"></script>
+<script src="treino.js"></script>
+</body>
+</html>
