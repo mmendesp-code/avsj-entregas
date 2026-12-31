@@ -2,7 +2,7 @@
 // Usa o mesmo app.js da operação, apontado para outro banco (projeto avsj-treino), com pessoas, clientes e pedidos inventados.
 // Não há Velis, K2 nem Santa Massa aqui: as chamadas que iriam ao Velis são trocadas por treino_ler, que só renova o horário.
 {
-window.CONFIG = { url: "https://hffuzzqrevlimvlfcszg.supabase.co", chave: "sb_publishable_RubEMDBlZK_E1Il81HqATA_pqQ0impY", bucket: "fotos-entregas", treino: true,
+window.CONFIG = { url: "https://hffuzzqrevlimvlfcszg.supabase.co", chave: "sb_publishable_RubEMDBlZK_E1Il81HqATA_pqQ0impY", bucket: "fotos-entregas", treino: true, retirada: true,
   // TV do mapa: o celular é o TRA1A01; os outros três andam sozinhos em estradas de verdade
   mapa: { treino: { real: "TRA1A01", rotas: { TRA1A01: "Cruzeiro", VEL2B02: "Campos do Jordão", SOL3C03: "Taubaté / Pinda", MAR4D04: "São José" } } } };
 const PAPEIS = {
@@ -10,6 +10,7 @@ const PAPEIS = {
   tv: { nome: "TV do pátio", onde: "Tela extra", txt: "Pedidos para separar e pesar. Muda sozinha." },
   operador: { nome: "Pesagem", onde: "Celular", txt: "O operador digita o peso da balança." },
   motorista: { nome: "Motorista", onde: "Celular", txt: "Beto, com a placa TRA1A01." },
+  vendedor: { nome: "Vendedor", onde: "Celular ou monitor", txt: "Malu acompanha os clientes dela, retira com o motorista e entrega." },
   mapa: { nome: "TV do mapa", onde: "Tela extra", txt: "Onde cada veículo está, pelo GPS do celular.", login: "tv" }
 };
 const $ = s => document.querySelector(s);
@@ -90,7 +91,7 @@ function pedirCodigo(cli, existe, msg) {
     gravar.call(L, COD, c); abrirPainel(); });
 }
 function telas() {
-  return `<div class="grade">${Object.entries(PAPEIS).map(([k, p]) => `<div class="cartao"><h3>${p.nome}</h3><p class="pequeno">${p.onde}. ${p.txt}</p>${p.onde === "Celular" ? `<div data-qr-de="${k}"></div><button class="bt sec" data-qr="${k}">Mostrar QR para o celular</button>` : ""}<a class="bt" href="./?como=${k}" data-abre="${k}">${p.onde === "Celular" && innerWidth >= 700 ? "Abrir neste computador" : "Abrir aqui"}</a></div>`).join("")}</div>`;
+  return `<div class="grade">${Object.entries(PAPEIS).map(([k, p]) => `<div class="cartao"><h3>${p.nome}</h3><p class="pequeno">${p.onde}. ${p.txt}</p>${p.onde.startsWith("Celular") ? `<div data-qr-de="${k}"></div><button class="bt sec" data-qr="${k}">Mostrar QR para o celular</button>` : ""}<a class="bt" href="./?como=${k}" data-abre="${k}">${p.onde.startsWith("Celular") && innerWidth >= 700 ? "Abrir neste computador" : "Abrir aqui"}</a></div>`).join("")}</div>`;
 }
 const passo = (onde, faz, ve) => `<li><span class="onde">${onde}</span>${faz}<span class="espera">Deve acontecer: ${ve}</span></li>`;
 function pintarPainel(cli, est) {
@@ -129,7 +130,15 @@ function pintarPainel(cli, est) {
       ${passo("Celular", "Apague a tela, ou abra o Waze, por 6 minutos.", "a TV mostra o TRA em cinza, “sem sinal desde” a hora em que parou. Ao reabrir o app, volta sozinho.")}
       ${passo("Celular", "Se puder, dê uma volta com o app aberto na tela.", "o rastro amarelo acompanha o caminho.")}
       ${passo("Celular", "Toque em <b>Cheguei na empresa</b>.", "o TRA sai do mapa e o celular para de enviar.")}
-    </ol><p class="pequeno">Para ver o TRA rodar sem sair de casa: zere, saia de novo e escolha “Treino: fingir que estou rodando”.</p></details></div>`;
+    </ol><p class="pequeno">Para ver o TRA rodar sem sair de casa: zere, saia de novo e escolha “Treino: fingir que estou rodando”.</p></details>
+    <details class="cartao"><summary><b>Parte 4: vendedor</b></summary><p class="pequeno">Precisa da carga de Cruzeiro pronta e com paradas ainda não marcadas: use “Zerar e pular para a entrega”. A Malu atende o Bar Vesuvio, a Lanchonete Pedro Bala e a Pizzaria Vadinho nessa rota.</p><ol>
+      ${passo("Notebook", "Abra o <b>Vendedor</b> neste computador, ou leia o QR dele em outro celular.", "aparecem só os clientes da Malu. Em Rota do motorista, a rota de Cruzeiro mostra as 6 paradas; as dos outros vendedores vêm só com cliente, cidade e situação.")}
+      ${passo("Celular", "No <b>Motorista</b>, toque em <b>Saí da empresa</b> e marque a primeira parada como Entregue.", "em até 30 segundos o Vendedor mostra a saída e quantas paradas faltam antes de cada cliente.")}
+      ${passo("Vendedor", "Na <b>PIZZARIA VADINHO</b>, toque em <b>Retirei com o motorista</b>, confira os itens e confirme.", "ela passa para “Comigo, para entregar”. No celular do motorista, a parada mostra que a Malu retirou e fica sem botões, em até 2 minutos.")}
+      ${passo("Vendedor", "Toque em <b>Entreguei ao cliente</b>, escreva quem recebeu e confirme.", "vai para “Entregues hoje”. No Gerente, o Painel conta como entregue.")}
+      ${passo("Vendedor", "Retire outro cliente e toque em <b>Desfazer retirada</b>.", "a parada volta para a rota do motorista.")}
+      ${passo("Celular", "No Motorista, marque um cliente da Malu como <b>Não entregue</b>.", "o Vendedor recebe o aviso em Avisos.")}
+    </ol></details></div>`;
   const msg = (t, ruim) => { const m = $("#t-msg"); m.textContent = t; m.className = ruim ? "erro" : ""; };
   document.querySelectorAll("[data-abre]").forEach(a => a.addEventListener("click", e => { if (innerWidth < 700) return; // no celular abre na mesma aba
     e.preventDefault(); const k = a.dataset.abre; if (!window.open(a.href, "treino-" + k, PAPEIS[k].onde === "Tela extra" ? "popup,width=1280,height=720" : "")) location.href = a.href; }));
