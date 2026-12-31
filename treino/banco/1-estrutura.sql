@@ -1787,8 +1787,7 @@ create or replace function privado.proteger_retirada() returns trigger language 
 begin
   raise exception 'A mercadoria % está com o vendedor %. Ele precisa desfazer a retirada antes', coalesce('da nota ' || old.nota_k2, 'do pedido ' || old.pedido_k2, ''), coalesce(old.retirada_nome, '') using errcode = 'P0001';
 end $$;
-drop trigger if exists entregas_retirada_carga on public.entregas;
-create trigger entregas_retirada_carga before update of carga_id on public.entregas for each row
+create or replace trigger entregas_retirada_carga before update of carga_id on public.entregas for each row
   when (old.retirada_em is not null and new.carga_id is distinct from old.carga_id) execute function privado.proteger_retirada();
 
 create or replace function privado.vendedor_entregas(p_ids bigint[]) returns setof public.entregas
