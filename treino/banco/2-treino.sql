@@ -157,7 +157,7 @@ begin
   delete from public.notas_sm where true; delete from public.pedidos_sm where true; delete from public.previsoes_carga where true;
   delete from public.clientes where true; delete from public.velis_clientes where true; delete from public.veiculos where true;
   delete from public.sincronizacoes where nome = 'fila_pedidos';
-  if to_regprocedure('public.treino_zerar_mapa(text)') is not null then execute 'select public.treino_zerar_mapa($1)' using p_fase; end if;
+  if to_regprocedure('public.treino_zerar_mapa()') is not null then execute 'select public.treino_zerar_mapa()'; end if;
 
   insert into public.veiculos (placa, descricao, capacidade_kg) values ('TRA1A01','Bongo do Beto (treino)',1790), ('VEL2B02','Bongo do Nando (treino)',1795), ('SOL3C03','Van do Tião (treino)',1520), ('MAR4D04','Caminhão do Zeca (treino)',4000);
   insert into public.velis_clientes (id, cnpj, nome, cidade, uf, bairro, endereco) select t.n, lpad(t.n::text, 14, '0'), t.nome, t.cidade, t.uf, t.bairro, t.endereco from privado.treino_clientes t;
