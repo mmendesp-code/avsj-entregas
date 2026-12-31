@@ -5,5 +5,5 @@ Endereço: `/treino/`. Usa o mesmo `app.js` da operação, apontado para outro b
 - Telas: `?como=gestor`, `tv`, `operador`, `motorista` ou `vendedor`. Cada uma guarda os próprios dados no navegador, separada das outras e do app da operação.
 - Código de acesso: criado no primeiro uso, na própria página. Para trocar: `update privado.treino set codigo_em = null` no banco do treino.
 - `treino_zerar('separacao' | 'entrega')` recria os dados e chama `treino_zerar_mapa()`, se existir.
-- `banco/1-estrutura.sql` é a cópia da estrutura da operação em 31/12/2026; `banco/2-treino.sql` são os dados inventados e as funções do treino; `banco/3-vendedor.sql` é a vendedora fictícia. Mudança de banco na operação precisa ser repetida no treino.
+- `banco/1-estrutura.sql` é a cópia da estrutura da operação em 31/12/2026; `banco/2-treino.sql` são os dados inventados e as funções do treino; `banco/3-vendedor.sql` é a vendedora fictícia; `banco/4-pedidos-reais.sql` são as funções do cenário com pedidos reais (os pedidos nunca entram neste repositório, que é público). Mudança de banco na operação precisa ser repetida no treino.
 - `qrcode.js`: qrcode-generator 2.0.4, Kazuhiko Arase, licença MIT.

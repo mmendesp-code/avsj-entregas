@@ -56,6 +56,7 @@ async function abrirApp() {
   // Simulação zerada em outra tela: esta joga fora o que guardou da rodada anterior e recarrega
   const RODADA = "treino-rodada:" + papel;
   const conferir = async () => { try { const { data } = await cli.rpc("treino_estado"); if (!data) return false;
+      $("#faixa-txt").textContent = PAPEIS[papel].nome + (data.fase === "real" ? " · pedidos REAIS, só para teste" : " · dados inventados");
       const antes = ler.call(L, RODADA); gravar.call(L, RODADA, String(data.rodada)); if (antes == null || antes === String(data.rodada)) return false;
       for (const k of Object.keys(L)) if (k.startsWith(P) && !k.includes("treino-auth-") && !k.includes("gps_aceite_")) apagar.call(L, k);
       return true; } catch { return false; } };
@@ -97,12 +98,13 @@ const passo = (onde, faz, ve) => `<li><span class="onde">${onde}</span>${faz}<sp
 function pintarPainel(cli, est) {
   const quando = est.zerado_em ? new Date(est.zerado_em).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
   $("#tela").innerHTML = `<div class="painel-t"><h1>Simulação de separação, pesagem e entrega</h1>
-    <p class="sub" id="t-est">Rodada começou em ${quando}, ${est.fase === "entrega" ? "já pronta para a entrega" : "a partir dos pedidos"}.</p>
+    <p class="sub" id="t-est">Rodada começou em ${quando}, ${{ entrega: "já pronta para a entrega", real: "com os pedidos reais", vazio: "vazia: o prazo dos pedidos reais acabou e eles foram apagados. Toque em Zerar" }[est.fase] || "a partir dos pedidos"}.</p>
     <h2>Telas</h2>${telas()}
     <h2>Comandos</h2>
     <div class="cartao"><div class="fila" style="flex-wrap:wrap;gap:8px"><button class="bt sec" data-cmd="treino_pedido_novo">Chegar um pedido novo</button><button class="bt sec" data-cmd="treino_mudar_pedido">Cliente muda um pedido</button></div>
       <div class="fila" style="flex-wrap:wrap;gap:8px;margin-top:8px"><button class="bt" data-zera="separacao">Zerar e começar pelos pedidos</button><button class="bt" data-zera="entrega">Zerar e pular para a entrega</button></div>
       <p id="t-msg" role="status"></p></div>
+    <div id="t-real"></div>
     <details class="cartao" open><summary><b>Parte 1: separação e pesagem</b></summary><ol>
       ${passo("Notebook", "Abra a <b>TV do pátio</b>, arraste a janela para a tela extra e aperte F11. Depois abra o <b>Gerente</b>.", "a TV mostra 13 pedidos aguardando, e passa sozinha para as caixas da Santa Massa.")}
       ${passo("Celular", "Aponte a câmera para o QR do quadro <b>Pesagem</b>, no alto desta página.", "aparece a lista de pedidos com itens de balança.")}
@@ -139,6 +141,9 @@ function pintarPainel(cli, est) {
       ${passo("Vendedor", "Retire outro cliente e toque em <b>Desfazer retirada</b>.", "a parada volta para a rota do motorista.")}
       ${passo("Celular", "No Motorista, marque um cliente da Malu como <b>Não entregue</b>.", "o Vendedor recebe o aviso em Avisos.")}
     </ol></details></div>`;
+  $("#faixa-txt").textContent = est.fase === "real" ? "pedidos REAIS, só para teste; nada vai para a operação" : "dados inventados, nada vai para a operação";
+  if (est.fase === "real") document.querySelectorAll("[data-cmd=treino_pedido_novo]").forEach(b => b.hidden = true); // criaria um cliente inventado no meio dos reais
+  pintarReal(cli);
   const msg = (t, ruim) => { const m = $("#t-msg"); m.textContent = t; m.className = ruim ? "erro" : ""; };
   document.querySelectorAll("[data-abre]").forEach(a => a.addEventListener("click", e => { if (innerWidth < 700) return; // no celular abre na mesma aba
     e.preventDefault(); const k = a.dataset.abre; if (!window.open(a.href, "treino-" + k, PAPEIS[k].onde === "Tela extra" ? "popup,width=1280,height=720" : "")) location.href = a.href; }));
@@ -154,5 +159,25 @@ function pintarPainel(cli, est) {
     b.disabled = true; msg("Recriando os dados…"); const r = await cli.rpc("treino_zerar", { p_fase: b.dataset.zera });
     if (r.error) { msg(r.error.message, true); b.disabled = false; return; }
     pintarPainel(cli, { fase: b.dataset.zera, zerado_em: new Date().toISOString() }); $("#t-msg").textContent = r.data + " As outras telas recarregam sozinhas em alguns segundos."; }));
+}
+// Pedidos reais: o quadro só aparece quando há pedidos guardados no banco do treino
+async function pintarReal(cli) {
+  const { data: r } = await cli.rpc("treino_real_estado"), box = $("#t-real"); if (!box || !r?.pedidos) return;
+  const ate = r.ate ? new Date(r.ate).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
+  box.innerHTML = `<div class="cartao"><h3 style="margin-top:0">Pedidos reais</h3>
+    <p class="pequeno">${r.pedidos} pedidos de clientes de verdade, como se nada tivesse sido pesado, faturado nem entregue. Não passe o código nem o QR para outras pessoas enquanto eles estiverem aqui.${ate ? ` Eles se apagam sozinhos em ${ate}.` : ""}</p>
+    ${r.codigo_forte ? `<div class="fila" style="flex-wrap:wrap;gap:8px"><button class="bt" id="t-rcar">Zerar e começar com os pedidos reais</button><button class="bt sec" id="t-rapa">Apagar os pedidos reais</button></div>`
+      : `<form id="t-rcod"><label for="t-rnovo">Antes, crie um código novo, só seu (14 caracteres ou mais, com letras e números)</label><input id="t-rnovo" minlength="14" maxlength="60" required autocomplete="off" autocapitalize="none" spellcheck="false"><button class="bt" style="margin-top:8px">Trocar o código</button><p class="pequeno">Os celulares que já entraram saem em até 1 hora e precisam ler o QR de novo.</p></form>`}
+    <p id="t-rmsg" role="status"></p></div>`;
+  const diz = (t, ruim) => { const m = $("#t-rmsg"); if (m) { m.textContent = t; m.className = ruim ? "erro" : ""; } };
+  $("#t-rcod")?.addEventListener("submit", async e => { e.preventDefault(); const c = $("#t-rnovo").value.trim(), b = $("#t-rcod button"); b.disabled = true;
+    const x = await cli.rpc("treino_trocar_codigo", { p_codigo: c }); if (x.error) { diz(x.error.message, true); b.disabled = false; return; }
+    gravar.call(L, COD, c); for (const k of Object.keys(L)) if (k.includes("treino-auth-")) apagar.call(L, k);
+    location.reload(); });
+  const manda = async (b, fn, ask) => { if (!confirm(ask)) return; b.disabled = true; diz("Um instante…"); const x = await cli.rpc(fn);
+    if (x.error) { diz(x.error.message, true); b.disabled = false; return; }
+    const { data: est } = await cli.rpc("treino_estado"); pintarPainel(cli, est); $("#t-msg").textContent = x.data + " As outras telas recarregam sozinhas em alguns segundos."; };
+  $("#t-rcar")?.addEventListener("click", e => manda(e.target, "treino_carregar_real", "Apagar o que foi feito nesta rodada e começar com os pedidos reais?"));
+  $("#t-rapa")?.addEventListener("click", e => manda(e.target, "treino_apagar_real", "Apagar os pedidos reais do treino? Para usar de novo, será preciso carregar outra vez."));
 }
 }
