@@ -773,6 +773,7 @@ async function telaPainel() {
       <select id="p-cid">${opt(st.cidade, cidades.map(c => [c, c]), "Todas as cidades")}</select>
     </div>
     <div class="numeros"><div><b>${total}</b><span>notas</span></div><div><b style="color:var(--ok)">${ent}</b><span>entregues</span></div><div><b style="color:var(--nao)">${nao}</b><span>não entregues</span></div><div><b style="color:var(--par)">${par}</b><span>parciais</span></div><div><b>${pen}</b><span>pendentes</span></div></div>
+    <section id="p-sem"></section>
     <h2>Por viagem</h2>
     ${[...porCarga.values()].sort((a, b) => b.c.data.localeCompare(a.c.data)).map(({ c, l: le }) => { const n = le.length, k = s => le.filter(e => e.status === s).length; return `<div class="cartao"><b>${dataBR(c.data)} · ${esc(c.placa || "")}</b> · ${esc(nomeP(c.motorista_id))} <span class="pequeno">· ${n} notas</span>
       <div class="barra"><i style="width:${k("entregue") / n * 100}%;background:var(--ok)"></i><i style="width:${k("parcial") / n * 100}%;background:var(--par)"></i><i style="width:${k("nao_entregue") / n * 100}%;background:var(--nao)"></i></div>
@@ -782,6 +783,7 @@ async function telaPainel() {
     <div class="scroll"><table><thead><tr><th>Quando</th><th>Cliente</th><th>NF</th><th>Motivo</th><th class="esconde-cel">Vendedor agiu?</th><th class="v">Valor</th></tr></thead><tbody>
     ${falhas.map(e => { const ac = (acoes || []).filter(a => a.entrega_id === e.id); return `<tr><td>${horaBR(e.marcado_em)}</td><td>${esc(e.clientes?.nome)}<div class="pequeno">${esc(e.empresas?.nome)} · ${esc(e.clientes?.cidade || "")}</div></td><td>${esc(docCurto(e))}</td><td><span class="selo ${e.status}">${NOME_STATUS[e.status]}</span><div class="pequeno">${esc(e.motivos?.descricao || "")}${e.observacao ? " · " + esc(e.observacao) : ""}${e.devolucao?.length ? "<br>" + esc(textoDevolucao(e, true)) : ""}${e.devolucao_com ? "<br><b>" + esc(devolucaoCom(e)) + "</b>" : ""}</div>${e.foto_path ? `<button class="link" data-foto="${esc(e.foto_path)}">ver foto</button>` : ""}</td><td class="esconde-cel">${ac.length ? ac.map(a => NOME_ACAO[a.tipo] + (a.nova_data ? " " + dataBR(a.nova_data) : "")).join(", ") : `<span class="erro">ainda não</span>`}</td><td class="v">${brl(e.valor)}</td></tr>`; }).join("") || `<tr><td colspan="6" class="vazio">Nenhuma no período.</td></tr>`}
     </tbody></table></div>`;
+  if (CONFIG.semFotoRevisao && eu.papel === "gestor") quadroSemFoto();
   const mud = (k, v) => { st[k] = v; if (k === "uf") st.cidade = ""; desenhar(); };
   $("#p-de").addEventListener("change", e => mud("de", e.target.value));
   $("#p-ate").addEventListener("change", e => mud("ate", e.target.value));
@@ -789,6 +791,25 @@ async function telaPainel() {
   $("#p-uf").addEventListener("change", e => mud("uf", e.target.value));
   $("#p-cid").addEventListener("change", e => mud("cidade", e.target.value));
   tela.querySelectorAll("[data-foto]").forEach(b => b.addEventListener("click", async () => { const u = await urlFoto(b.dataset.foto); abrirModal(`<img alt="Foto do local" style="width:100%;border-radius:12px" src="${esc(u)}"><p><button class="bt sec" id="fx">Fechar</button></p>`); $("#fx").addEventListener("click", fecharModal); }));
+}
+
+// Não entregas e recusas sem foto: o gerente vê quem registrou, quantas vezes cada um usou a saída, e marca como revisada
+async function quadroSemFoto(aberto) {
+  const { data, error } = await sb.rpc("sem_foto_lista"), q = $("#p-sem"); if (!q) return;
+  if (error) { console.warn(error); q.innerHTML = `<h2>Sem foto, para revisar</h2><p class="pequeno">Não consegui carregar esta lista. Abra o Painel de novo.</p>`; return; }
+  const { pessoas, lista } = data, pend = lista.filter(x => !x.revisado_em), rev = lista.filter(x => x.revisado_em); if (!lista.length) { q.innerHTML = ""; return; }
+  const linha = x => { const [pq, ...resto] = x.obs.replace("Sem foto: ", "").split("."), obs = resto.join(".").trim(); // "Sem foto: <porquê>.<observação>"
+    return `<div class="cartao"><b>${esc(x.nome)}</b> <span class="pequeno">· ${esc(x.papel)} · ${horaBR(x.marcado_em)}</span>
+      <p>${esc(x.cliente || "Cliente")}${x.cidade ? ` · ${esc(x.cidade)}` : ""}<br>Motivo: ${esc(x.motivo || "não informado")}<br>Sem foto porque <b>${esc(pq)}</b>${obs ? `<br><span class="pequeno">${esc(obs)}</span>` : ""}</p>
+      ${x.revisado_em ? `<p class="pequeno">Revisada por ${esc(x.revisado_por || "gerente")} em ${horaBR(x.revisado_em)}. <button class="link" data-sf="${lista.indexOf(x)}">voltar para revisar</button></p>` : `<button class="bt sec" data-sf="${lista.indexOf(x)}">Marcar como revisada</button>`}</div>`; };
+  q.innerHTML = `<h2>Sem foto, para revisar: ${pend.length}</h2>
+    ${pessoas.length ? `<div class="scroll"><table><thead><tr><th>Quem registrou (últimos 30 dias)</th><th class="v">Sem foto</th><th class="v">Não entregas</th></tr></thead><tbody>${pessoas.map(p => `<tr><td>${esc(p.nome)}</td><td class="v"><b>${p.sem_foto}</b></td><td class="v">${p.total}</td></tr>`).join("")}</tbody></table></div>` : ""}
+    ${pend.map(linha).join("") || `<p class="pequeno">Nada para revisar agora.</p>`}
+    ${rev.length ? `<details ${aberto ? "open" : ""}><summary>${plural(rev.length, "revisada", "revisadas")}</summary>${rev.map(linha).join("")}</details>` : ""}`;
+  q.querySelectorAll("[data-sf]").forEach(b => b.addEventListener("click", async () => { b.disabled = true; const x = lista[Number(b.dataset.sf)];
+    const { error: er } = await sb.rpc("sem_foto_revisar", { p_por: x.por, p_marcado_em: x.marcado_em, p_revisada: !x.revisado_em });
+    if (er) { b.disabled = false; toast("Não gravou: " + er.message); return; }
+    quadroSemFoto(!!q.querySelector("details[open]")); }));
 }
 
 // ---------- Romaneio de carga (gestores) ----------
