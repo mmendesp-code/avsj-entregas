@@ -2,7 +2,7 @@
 // Usa o mesmo app.js da operação, apontado para outro banco (projeto avsj-treino), com pessoas, clientes e pedidos inventados.
 // Não há Velis, K2 nem Santa Massa aqui: as chamadas que iriam ao Velis são trocadas por treino_ler, que só renova o horário.
 {
-window.CONFIG = { url: "https://hffuzzqrevlimvlfcszg.supabase.co", chave: "sb_publishable_RubEMDBlZK_E1Il81HqATA_pqQ0impY", bucket: "fotos-entregas", treino: true, retirada: true, etapas: true,
+window.CONFIG = { url: "https://hffuzzqrevlimvlfcszg.supabase.co", chave: "sb_publishable_RubEMDBlZK_E1Il81HqATA_pqQ0impY", bucket: "fotos-entregas", treino: true, retirada: true, etapas: true, mdfe: true,
   // TV do mapa: o celular é o TRA1A01; os outros três andam sozinhos em estradas de verdade
   mapa: { treino: { real: "TRA1A01", rotas: { TRA1A01: "Cruzeiro", VEL2B02: "Campos do Jordão", SOL3C03: "Taubaté / Pinda", MAR4D04: "São José" } } } };
 const PAPEIS = {
@@ -120,6 +120,7 @@ function pintarPainel(cli, est) {
       ${passo("Celular", "Abra o <b>Conferente</b> e escolha Cruzeiro. Conte cada produto e digite: caixas fechadas, ou o peso de cada etiqueta. Como as caixas são inventadas, veja as quantidades no Romaneio do Gerente. Num produto, digite errado de propósito.", "o app não mostra a quantidade do pedido. Se bater, fica verde; se não, diz “conte de novo”, sem dizer se falta ou sobra.")}
       ${passo("Celular", "Toque em “Tem produto que não está na lista”, registre um qualquer e depois diga que já tirou do caminhão. Deixe um produto errado e conclua.", "o app avisa que a logística precisa liberar a diferença. O motorista da carga também pode conferir, em <b>Conferir carga</b>, se o conferente faltar; o nome de quem conferiu fica registrado.")}
       ${passo("Notebook", "No Gerente, em <b>Romaneio</b>, veja o quadro “Saída travada”, que mostra quanto faltou ou sobrou. Escreva o motivo e toque em <b>Liberar a saída</b>.", "o quadro vira “Pronta para sair”, com nome, hora e motivo. No Motorista, toque em “Ver se já liberou” e o botão de saída aparece.")}
+      ${passo("Notebook", "Ainda no <b>Romaneio</b>, em <b>Notas para o manifesto (MDF-e)</b>, toque em <b>Usar notas de exemplo</b> e baixe o arquivo do estado.", "sai um ZIP por estado, só com as notas da Avícola. Se faltar nota, o botão fica travado e diz qual. Nenhum manifesto é emitido.")}
     </ol></details>
     <details class="cartao" ${est.fase === "entrega" ? "open" : ""}><summary><b>Parte 2: entrega</b></summary><p class="pequeno">Continue a carga da parte 1 ou use “Zerar e pular para a entrega”, que já deixa a carga conferida. O celular pede a localização: pode negar, o teste segue igual.</p><ol>
       ${passo("Celular", "No alto da tela, toque em “trocar de tela” e abra o <b>Motorista</b>, ou leia o QR dele.", "aparece a carga de Cruzeiro, com 6 paradas.")}

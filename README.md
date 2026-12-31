@@ -24,6 +24,10 @@ Ligam com `etapas: true` em `CONFIG`, junto com `supabase/migrations/20261231_ca
 - **Volta:** o motorista registra a chegada, o pátio confere o que voltou e a gestão decide: entregar de novo (cria nova tentativa em Montar carga, ligada à primeira por `reentrega_de`), devolver ou cancelar (vão para a lista "Para acertar no K2"; o app não mexe no K2). A viagem só fecha quando toda nota tem destino.
 - **Entrega parcial:** motivo e itens são obrigatórios. Depois de conferida na volta, a sobra retorna sozinha para Montar carga, menos em recusa, avaria ou temperatura, que esperam a gestão. O vendedor que retirou a mercadoria também registra o parcial (`supabase/migrations/20261231_parcial.sql`).
 
+## Notas para o MDF-e (só no treino)
+
+Liga com `mdfe: true` em `CONFIG`; não precisa de migração. No Romaneio, `mdfe.js` lê os XMLs (ZIP do Kapty ou arquivos), fica só com as notas da Avícola da carga e gera um ZIP por estado de entrega, para uma pessoa importar no emissor. **Não emite manifesto**, não grava nada e os arquivos não saem do navegador. Se faltar nota de um estado, o ZIP daquele estado não é gerado. As notas da Santa Massa ficam de fora, por serem de outro CNPJ. No treino, "Usar notas de exemplo" cria XMLs inventados, sem valor fiscal. Para ligar na operação, incluir também `mdfe.js` na lista do `sw.js`.
+
 ## Mapa dos entregadores (só no treino)
 
 Liga com `mapa` em `CONFIG` (`mapa: { treino: { real: "<placa do celular de verdade>", rotas: { "<placa>": "<percurso>" } } }`). Sem isso, nem a aba nem o GPS aparecem.

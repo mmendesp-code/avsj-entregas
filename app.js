@@ -150,6 +150,12 @@ function carregarMapa() {
   return mapaMod ||= new Promise((ok, no) => { const e = document.createElement("script"); e.src = RAIZ + "mapa.js"; e.onload = ok; e.onerror = () => { mapaMod = null; no(new Error("Não carregou o mapa. Confira a internet.")); }; document.head.append(e); })
     .then(() => window.criarMapa({ sb, $, esc, tela, toast, comPrazo, eu: () => eu, aba: () => aba, raiz: RAIZ, treino: CONFIG.mapa.treino || null }));
 }
+// ---------- Notas para o MDF-e (mdfe.js; só onde a configuração liga) ----------
+let mdfeMod = null;
+function carregarMdfe() {
+  return mdfeMod ||= new Promise((ok, no) => { const e = document.createElement("script"); e.src = RAIZ + "mdfe.js"; e.onload = ok; e.onerror = () => { mdfeMod = null; no(new Error("Não carregou a parte do manifesto. Confira a internet.")); }; document.head.append(e); })
+    .then(() => window.criarMdfe({ esc, toast, num, lerNFe, abrirZip, treino: !!CONFIG.treino }));
+}
 const comMapa = l => CONFIG.mapa?.primeiro ? [["mapa", "TV do mapa"], ...l] : CONFIG.mapa ? l.flatMap(a => a[0] === "tv" ? [a, ["mapa", "TV do mapa"]] : [a]) : l;
 
 function abasDoPapel() {
@@ -848,6 +854,7 @@ async function telaRomaneio() {
     ${l.some(e => e.itens_sem_peso) ? `<p class="pequeno alerta sem-impr">${l.reduce((t, e) => t + (e.itens_sem_peso || 0), 0)} item(ns) sem peso nesta carga: o peso real é maior. Cadastre em <b>Veículos e pesos</b>.</p>` : ""}
     ${cartaoSaida(situ, carga.saiu_em)}
     ${avisosRomaneio(l, carga)}
+    ${CONFIG.mdfe ? `<div id="r-mdfe" class="sem-impr"></div>` : ""}
     <div class="scroll"><table><thead><tr><th>Empresa</th><th class="v">Paradas</th><th class="v">Notas</th><th class="v">Volumes</th><th class="v">Peso (kg)</th><th class="v">Valor</th></tr></thead><tbody>
     ${emps.map(([id, em]) => { const le = l.filter(e => e.empresa_id === id); return `<tr><td>${esc(em?.nome)}</td><td class="v">${new Set(le.map(e => e.cliente_id)).size}</td><td class="v">${le.length}</td><td class="v">${vol(le)}</td><td class="v">${num(soma(le, "peso_calc_kg"), 0)}</td><td class="v">${brl(soma(le, "valor"))}</td></tr>`; }).join("")}
     <tr><th>Total da carga</th><th class="v">${paradas.length}</th><th class="v">${l.length}</th><th class="v">${vol(l)}</th><th class="v">${num(soma(l, "peso_calc_kg"), 0)}</th><th class="v">${brl(soma(l, "valor"))}</th></tr></tbody></table></div>
@@ -865,6 +872,7 @@ async function telaRomaneio() {
     <p class="sem-impr"><button class="link" id="r-desf">Desfazer esta carga (as notas voltam para Montar carga)</button></p>`;
   $("#r-carga").addEventListener("change", e => { st.carga = Number(e.target.value); desenhar(); });
   ligarSaida(carga.id, situ);
+  if (CONFIG.mdfe) { const caixa = $("#r-mdfe"); carregarMdfe().then(m => m.pintar(caixa, carga, l, empresas.find(e => e.id === 1)?.cnpj, carga.motorista_id)).catch(e => { caixa.innerHTML = `<p class="erro">${esc(e.message)}</p>`; }); }
   $("#r-sep").addEventListener("click", () => telaSeparacao(carga.data));
   tela.querySelectorAll("[data-mover]").forEach(b => b.addEventListener("click", async () => {
     const i = Number(b.dataset.mover), j = i + Number(b.dataset.dir); if (j < 0 || j >= paradas.length) return;
@@ -1580,7 +1588,8 @@ async function abrirZip(arq) { // ZIP comum, lido no próprio navegador
     if (!/\.xml$/i.test(nome)) continue;
     const ini = loc + 30 + v.getUint16(loc + 26, true) + v.getUint16(loc + 28, true), dados = b.subarray(ini, ini + tam);
     if (met !== 0 && met !== 8) throw new Error(nome + ": compactação não suportada");
-    saida.push({ nome, texto: met ? await new Response(new Blob([dados]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text() : new TextDecoder().decode(dados) });
+    const bytes = met ? new Uint8Array(await new Response(new Blob([dados]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer()) : dados;
+    saida.push({ nome, bytes, texto: new TextDecoder().decode(bytes) });
   }
   return saida;
 }
