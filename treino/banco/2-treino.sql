@@ -133,16 +133,17 @@ begin
 end $$;
 
 create function privado.treino_itens(p text) returns jsonb language sql stable set search_path to '' as $$
-  select jsonb_agg(jsonb_build_object('codigo', t.codigo, 'descricao', t.descricao, 'unidade', t.un, 'qtd', split_part(x.i, ':', 2)::numeric, 'pesavel', t.pesavel, 'obs', split_part(x.i, ':', 3)) order by x.ord)
+  select jsonb_agg(jsonb_build_object('codigo', t.codigo, 'descricao', t.descricao, 'unidade', t.un, 'qtd', split_part(x.i, ':', 2)::numeric, 'pesavel', t.pesavel, 'preco', t.preco, 'obs', split_part(x.i, ':', 3)) order by x.ord)
   from unnest(string_to_array(p, ';')) with ordinality x(i, ord) join privado.treino_produtos t on t.codigo = split_part(x.i, ':', 1) $$;
 
 create function privado.treino_por_pedido(p_id bigint, p_num text, p_cliente int, p_em timestamptz, p_obs text, p_itens text) returns void language plpgsql security definer set search_path to '' as $$
 declare c privado.treino_clientes; j jsonb := privado.treino_itens(p_itens);
 begin
   select * into c from privado.treino_clientes where n = p_cliente;
-  insert into public.pedidos_velis (id, id_erp, enviado_em, cliente_velis_id, cnpj, cliente_nome, cidade, uf, bairro, valor, status_aprovacao, itens, itens_originais, obs)
+  insert into public.pedidos_velis (id, id_erp, enviado_em, cliente_velis_id, cnpj, cliente_nome, cidade, uf, bairro, valor, status_aprovacao, itens, itens_originais, obs, forma_pgto)
   values (p_id, p_num, p_em at time zone 'America/Sao_Paulo', c.n, lpad(c.n::text, 14, '0'), c.nome, c.cidade, c.uf, c.bairro,
-    (select round(sum((x->>'qtd')::numeric * t.preco), 2) from jsonb_array_elements(j) x join privado.treino_produtos t on t.codigo = x->>'codigo'), 102, j, j, coalesce(p_obs, ''));
+    (select round(sum((x->>'qtd')::numeric * t.preco), 2) from jsonb_array_elements(j) x join privado.treino_produtos t on t.codigo = x->>'codigo'), 102, j, j, coalesce(p_obs, ''),
+    case when p_id % 1000 in (10, 12) then 'PIX' else 'V. BOLETO' end); -- 12 passa na balança, 10 não
 end $$;
 
 -- p_fase: 'separacao' = começa do pedido; 'entrega' = tudo pesado, com nota, em 4 cargas (a de Cruzeiro é a do celular)
