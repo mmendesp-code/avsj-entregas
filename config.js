@@ -5,5 +5,6 @@ window.CONFIG = {
   chave: "sb_publishable_jQuRcADHNnXrRHU0mZYiWg_gClrhw13",
   bucket: "fotos-entregas",
   retirada: true, // vendedor: retirar com o motorista, entregar, recusa e parcial
-  etapas: true    // conferência da carga, trava da saída, volta e viagem fechada
+  etapas: true,   // conferência da carga, trava da saída, volta e viagem fechada
+  fotoRecusa: true // foto obrigatória em toda não entrega e recusa, com saída se não der para tirar
 };
