@@ -19,7 +19,7 @@ Nada é gravado no Velis.
 
 Ligam com `etapas: true` em `CONFIG`, junto com `supabase/migrations/20261231_carga_saida_volta.sql`. As duas coisas precisam entrar juntas: com a migração aplicada, a saída só é registrada pela função `carga_sair`, e o app sem a chave recebe erro.
 
-- **Conferir carga** (operador, motorista da carga, gestor e logística): pelo total de cada produto na carga, porque a separação é por produto. Se o total mudar, a conferência daquele produto deixa de valer. Toda diferença fica em `carga_eventos` (`divergencia`), mesmo se corrigida. O modo às cegas está pronto e desligado (`privado.conferencia_cega()`).
+- **Conferir carga** (conferente; na falta dele, o motorista da carga; gestor e logística também podem): pelo total de cada produto na carga, porque a separação é por produto. Se o total mudar, a conferência daquele produto deixa de valer. Toda diferença fica em `carga_eventos` (`divergencia`), mesmo se corrigida. É às cegas: conferente e motorista contam sem ver a quantidade do pedido e só ficam sabendo se bateu (`privado.conferencia_cega()`; papel em `supabase/migrations/20261231_conferente.sql`).
 - **Trava na saída:** pedido sem nota, Pix em aberto, falta, sobra, produto fora do pedido ou conferência incompleta. Só gestor e logística liberam, com motivo registrado; pendência nova trava de novo. Saída tocada sem internet é aceita e, se havia pendência, ela aparece no Romaneio.
 - **Volta:** o motorista registra a chegada, o pátio confere o que voltou e a gestão decide: entregar de novo (cria nova tentativa em Montar carga, ligada à primeira por `reentrega_de`), devolver ou cancelar (vão para a lista "Para acertar no K2"; o app não mexe no K2). A viagem só fecha quando toda nota tem destino.
 

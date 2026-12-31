@@ -22,7 +22,7 @@ const comVendedor = e => !!e?.retirada_em && ["pendente", "retornar"].includes(e
 // Recusa registrada pelo vendedor: com quem está a mercadoria que voltou
 const devolucaoCom = e => !e?.devolucao_com ? "" : "Mercadoria " + { vendedor: `com ${eu?.id === e.retirada_por ? "você" : e.retirada_nome || "o vendedor"}, a devolver`, motorista: "devolvida ao motorista", empresa: "deixada na empresa" }[e.devolucao_com];
 const sitEntrega = e => comVendedor(e) ? "com_vendedor" : e.status;
-const NOME_PAPEL = { motorista: "Motorista", vendedor: "Vendedor", gestor: "Gestor", logistica: "Logística", operador: "Operador da pesagem", tv: "TV do pátio" };
+const NOME_PAPEL = { motorista: "Motorista", vendedor: "Vendedor", gestor: "Gestor", logistica: "Logística", operador: "Operador da pesagem", ...(CONFIG.etapas ? { conferente: "Conferente" } : {}), tv: "TV do pátio" };
 const NOME_ACAO = { ligou: "Ligou", visitou: "Visitou", remarcou: "Remarcou", cancelou: "Cancelou", outro: "Outro" };
 
 let eu = null, minhasEmpresas = [], empresas = [], motivos = [], aba = null, canalAvisos = null;
@@ -154,19 +154,20 @@ const comMapa = l => CONFIG.mapa?.primeiro ? [["mapa", "TV do mapa"], ...l] : CO
 
 function abasDoPapel() {
   if (eu.papel === "motorista") return [["rota", "Minha rota"], ...(CONFIG.etapas ? [["carregar", "Conferir carga"]] : [])];
-  if (eu.papel === "operador") return [["pesagem", "Pesagem"], ...(CONFIG.etapas ? [["carregar", "Conferir carga"], ["volta", "Volta"]] : []), ["tv", "TV do pátio"]];
+  if (eu.papel === "operador") return [["pesagem", "Pesagem"], ["tv", "TV do pátio"]];
+  if (eu.papel === "conferente") return [["carregar", "Conferir carga"], ["volta", "Volta"]];
   if (eu.papel === "tv") return comMapa([["tv", "TV do pátio"]]);
   if (eu.papel === "vendedor") return [...(CONFIG.retirada ? [["hoje", "Acompanhar"], ["clientes", "Histórico"]] : [["clientes", "Entregas"]]), ["avisos", "Avisos"], ["conta", "Minha conta"]];
   return comMapa([["painel", "Painel"], ["importar", "Importar notas"], ["montar", "Montar carga"], ["rotas", "Rotas"], ["romaneio", "Romaneio"], ["pesagem", "Pesagem"], ["tv", "TV do pátio"], ["faturar", "Pode faturar"], ...(CONFIG.etapas ? [["carregar", "Conferir carga"], ["volta", "Volta"]] : []), ["pesos", "Veículos e pesos"], ...(eu.papel === "gestor" ? [["custos", "Custos"]] : []), ["cargasteste", "Cargas (teste)"], ["avisos", "Avisos"], ["pessoas", "Pessoas"], ["conta", "Minha conta"]]);
 }
 async function montarAbas() {
   let pend = 0;
-  if (!["motorista", "operador", "tv"].includes(eu.papel)) { const { count } = await sb.from("avisos").select("id", { count: "exact", head: true }).eq("pessoa_id", eu.id).neq("situacao", "lido"); pend = count || 0; }
+  if (!["motorista", "operador", "conferente", "tv"].includes(eu.papel)) { const { count } = await sb.from("avisos").select("id", { count: "exact", head: true }).eq("pessoa_id", eu.id).neq("situacao", "lido"); pend = count || 0; }
   $("#abas").innerHTML = abasDoPapel().map(([k, n]) => `<button data-aba="${k}" class="${k === aba ? "ativo" : ""}">${esc(n)}${k === "avisos" && pend ? `<span class="bolinha">${pend}</span>` : ""}</button>`).join("");
   $("#abas").querySelectorAll("button").forEach(b => b.addEventListener("click", () => { aba = b.dataset.aba; montarAbas(); desenhar(); }));
 }
 function ouvirAvisos() {
-  if (canalAvisos || ["motorista", "operador", "tv"].includes(eu.papel)) return;
+  if (canalAvisos || ["motorista", "operador", "conferente", "tv"].includes(eu.papel)) return;
   canalAvisos = sb.channel("avisos-" + eu.id)
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "avisos", filter: `pessoa_id=eq.${eu.id}` }, () => {
       toast("Nova não entrega registrada. Veja em Avisos.", 6000); montarAbas();
@@ -253,7 +254,7 @@ async function telaRota() {
     <p class="pequeno">${offline ? "Sem internet: usando a lista guardada no celular" : "Lista atualizada"} (baixada em ${horaBR(pacote.em)}). As marcações são enviadas sozinhas quando o celular pega sinal ou Wi-Fi.</p>
     <div class="barra"><i style="width:${paradas.length ? feitas / paradas.length * 100 : 0}%;background:var(--ok)"></i></div>
     ${saida ? `<p class="pequeno">Saiu da empresa às <b>${horaBR(saida)}</b>. Ainda pode mudar a ordem, mas a mudança fica registrada para a logística.</p>`
-      : `<div class="cartao"><p class="pequeno" style="margin-top:0">Acerte a ordem das paradas <b>antes de carregar</b> (a primeira entrega entra por último no caminhão). Use as setas ou escolha a posição. Quando sair, toque abaixo.</p>${travas.length ? `<p class="erro"><b>Ainda não pode sair:</b></p><ul class="travas">${travas.map(t => `<li>${esc(t.texto)}</li>`).join("")}</ul><p class="pequeno">Resolva, ou peça para a logística liberar.</p><div class="fila">${travas.some(t => t.chave === "conferencia") ? `<button class="bt" id="r-conf">Conferir a carga</button>` : ""}<button class="bt sec" id="r-atu">Ver se já liberou</button></div>` : `${etapa?.liberacao ? `<p class="pequeno">Liberada por <b>${esc(etapa.liberacao.nome)}</b>: ${esc(etapa.liberacao.motivo)}.</p>` : ""}<button class="bt" id="r-saiu">Saí da empresa</button>`}</div>`}
+      : `<div class="cartao"><p class="pequeno" style="margin-top:0">Acerte a ordem das paradas <b>antes de carregar</b> (a primeira entrega entra por último no caminhão). Use as setas ou escolha a posição. Quando sair, toque abaixo.</p>${travas.length ? `<p class="erro"><b>Ainda não pode sair:</b></p><ul class="travas">${travas.map(t => `<li>${esc(t.texto)}</li>`).join("")}</ul><p class="pequeno">Resolva, ou peça para a logística liberar.</p><div class="fila">${travas.some(t => ["conferencia", "contagem"].includes(t.chave)) ? `<button class="bt" id="r-conf">Conferir a carga</button>` : ""}<button class="bt sec" id="r-atu">Ver se já liberou</button></div>` : `${etapa?.liberacao ? `<p class="pequeno">Liberada por <b>${esc(etapa.liberacao.nome)}</b>: ${esc(etapa.liberacao.motivo)}.</p>` : ""}<button class="bt" id="r-saiu">Saí da empresa</button>`}</div>`}
     ${etapa && saida ? fechada ? `<p><b>Viagem fechada</b> em ${horaBR(sel.fechada_em)}.</p>` : chegou ? `<p><b>Você chegou na empresa às ${horaBR(chegou)}.</b> ${paradas.length - feitas ? "Marque as paradas que faltam. " : ""}Entregue o que voltou para conferência.</p>` : `<div class="cartao">${feitas === paradas.length ? `<p style="margin-top:0"><b>Todas as paradas resolvidas.</b></p>` : ""}<button class="bt ${feitas === paradas.length ? "" : "sec"}" id="r-chegou">Cheguei na empresa</button></div>` : ""}
     <div id="paradas">${paradas.map((p, i) => cartaoParada(p, i, paradas.length, fechada)).join("")}</div>`;
   const mapa = CONFIG.mapa && saida && !chegou && !fechada && carregarMapa().then(m => { if (aba === "rota" && telaRota.sel === sel.id && $("#paradas") && !$("#gps-cartao")) m.motorista({ carga: sel.id, saida, rota: sel.regiao || "" }); }).catch(e => console.warn(e));
@@ -1095,6 +1096,12 @@ function ligarSaida(carga, s) {
     if (er) { erroPz(er); b.disabled = false; return; } toast("Saída liberada."); desenhar(); });
 }
 
+// Produto vendido em KG ou UN que sobe em caixa fechada: quanto vem em cada caixa, pela descrição ("CX C/ 14 KG", "CX C/20 PCT")
+function porCaixa(desc, un) { const m = (desc || "").toUpperCase().match(un === "KG" ? /(?:CX|CAIXAS?)\s*(?:C\/|COM)?\s*(\d+(?:[.,]\d+)?)\s*K/ : un === "UN" || un === "PT" || un === "PCT" ? /(?:CX|CAIXAS?)\s*(?:C\/|COM)\s*(\d+)\s*(?:UN|PACOTES|PCT)/ : /$^/); return m ? Number(m[1].replace(",", ".")) : 0; }
+// Campos da contagem às cegas: caixas mais avulsos; ou a soma das etiquetas, quando cada peça tem um peso
+function camposContagem(i, passo) { const cx = porCaixa(i.descricao, i.un), un = esc(i.un || ""), rot = esc(i.descricao || i.codigo);
+  const campo = (mult, txt, rotulo) => `<label class="cg-campo"><input type="number" inputmode="decimal" min="0" step="${mult ? 1 : passo}" data-mult="${mult || 1}" aria-label="${rotulo} de ${rot}"><span>${txt}</span></label>`;
+  return cx ? campo(cx, `caixas de ${qtdCurta(cx)} ${un}`, "Caixas") + campo(0, `${un} fora de caixa`, "Avulsos") : campo(0, un, "Quanto você contou") + (i.un === "KG" ? `<button type="button" class="link" data-mais>+ outra etiqueta</button>` : ""); }
 const CG = { aberta: null, c: null, falta: null, extra: null };
 async function telaCarregar() {
   if (CG.aberta) { try { CG.c = await rpcDados("carregar_carga", { p_carga: CG.aberta }); if (aba === "carregar") await pintarCarregar(true); return; } catch (e) { if (e.code !== "P0001" && e.code !== "42501") throw e; CG.aberta = null; } }
@@ -1111,10 +1118,10 @@ async function pintarCarregar(ler) {
     const txt = !difere ? "" : c.cega ? `Você contou ${qtdCurta(i.subiu)}. Não bate com os pedidos: conte de novo` : nota ? "Não subiu" : i.subiu < i.qtd ? `Subiu ${qtdCurta(i.subiu)}, faltou ${qtdCurta(i.qtd - i.subiu)}` : `Subiu ${qtdCurta(i.subiu)}, sobrou ${qtdCurta(i.subiu - i.qtd)}`;
     return `<div class="cg-it ${i.subiu == null ? "" : difere ? "dif" : "ok"}"><div class="cg-nome">${nota || c.cega ? "" : `<b class="cg-q">${qtdCurta(i.qtd)} ${esc(i.un || "")}</b> `}${esc(i.descricao || i.codigo)} <span class="pequeno">${esc(i.codigo || "")}</span>
         ${txt ? `<div class="erro"><b>${txt}</b></div>` : ""}<details class="pequeno"><summary>${cli.length === 1 ? esc(cli[0].nome) : plural(cli.length, "pedido", "pedidos")}</summary>${cli.map(k => `<div>${k.qtd != null && !nota ? `<b>${qtdCurta(k.qtd)} ${esc(i.un || "")}</b>${k.comp ? ` (${esc(k.comp)})` : ""} · ` : ""}${esc(k.nome)}</div>`).join("")}</details></div>
-      ${c.saiu_em ? "" : i.subiu != null ? `<span class="cg-ok" role="img" aria-label="${difere ? "com diferença" : "conferido"}">${difere ? "!" : "✓"}</span><button class="link" data-des="${x}">${difere ? "contar de novo" : "desfazer"}</button>` : c.cega && !nota ? `<form class="cg-c" data-ff="${x}"><input type="number" inputmode="decimal" min="0" step="${passo}" required aria-label="Quanto você contou de ${esc(i.descricao || i.codigo)}"><span>${esc(i.un || "")}</span><button class="bt mini">OK</button></form>` : `<button class="bt ok mini" data-ok="${x}">Certo</button><button class="bt sec mini" data-fa="${x}">Não bate</button>`}
+      ${c.saiu_em ? "" : i.subiu != null ? `<span class="cg-ok" role="img" aria-label="${difere ? "com diferença" : "conferido"}">${difere ? "!" : "✓"}</span><button class="link" data-des="${x}">${difere ? "contar de novo" : "desfazer"}</button>` : c.cega && !nota ? `<form class="cg-c" data-ff="${x}">${camposContagem(i, passo)}<button class="bt mini">OK</button></form>` : `<button class="bt ok mini" data-ok="${x}">Certo</button><button class="bt sec mini" data-fa="${x}">Não bate</button>`}
       ${CG.falta === i.k ? `<form class="cg-f" data-ff="${x}">${nota ? `<input id="cg-q" type="hidden" value="0"><p>Confirma que a mercadoria desta nota não subiu?</p>` : `<label for="cg-q">Quanto subiu de verdade? <span class="pequeno">(0 se não subiu nada)</span></label><input id="cg-q" type="number" inputmode="decimal" min="0" step="${passo}" required>`}<button class="bt mini">Registrar a diferença</button></form>` : ""}</div>`; };
   const siglas = [...new Set(itens.map(i => i.sigla || ""))];
-  tela.innerHTML = `<p><button class="link" id="cg-volta">← Todas as cargas</button></p><h1>Conferir carga</h1><p class="sub">${nomeCarga(c)}. ${c.cega ? "Conte cada produto e digite a quantidade." : "Conte o total de cada produto, somando todos os pedidos da carga."}</p>
+  tela.innerHTML = `<p><button class="link" id="cg-volta">← Todas as cargas</button></p><h1>Conferir carga</h1><p class="sub">${nomeCarga(c)}. ${c.cega ? "Conte cada produto, somando todos os pedidos, e digite. Produto de balança: digite o peso de cada etiqueta." : "Conte o total de cada produto, somando todos os pedidos da carga."}</p>
     ${siglas.map(g => `<section class="cartao">${siglas.length > 1 ? `<h2 style="margin-top:0">${esc(g)}</h2>` : ""}${itens.map((i, x) => (i.sigla || "") === g ? linha(i, x) : "").join("")}</section>`).join("") || `<p class="vazio">Esta carga não tem mercadoria para conferir.</p>`}
     ${c.extras.length ? `<section class="cartao"><h2 style="margin-top:0">Fora dos pedidos</h2>${c.extras.map(x => `<div class="cg-it dif"><div class="cg-nome erro"><b>${qtdCurta(x.qtd)} ${esc(x.un)} ${esc(x.descricao)}</b></div>${c.saiu_em ? "" : `<button class="link" data-tira="${x.id}">já tirei do caminhão</button>`}</div>`).join("")}</section>` : ""}
     ${c.saiu_em || !itens.length ? "" : CG.extra ? `<form class="cartao" id="cx-f"><label for="cx-d">Produto que não está em nenhum pedido da carga</label><input id="cx-d" minlength="2" maxlength="120" required autocomplete="off"><div class="fila"><div><label for="cx-q">Quantidade</label><input id="cx-q" type="number" inputmode="decimal" min="0.001" step="0.001" required></div><div><label for="cx-u">Unidade</label><select id="cx-u"><option>CX</option><option>KG</option><option>UN</option><option>PCT</option><option>FD</option></select></div></div><button class="bt" style="margin-top:10px">Registrar</button></form>` : `<p><button class="bt sec" id="cx-abre">Tem produto que não está na lista</button></p>`}
@@ -1124,14 +1131,21 @@ async function pintarCarregar(ler) {
   ligarSaida(c.id, CG.sit);
   const grava = async (i, subiu, b) => { b.disabled = true; const er = await chamarPz("carregar_conferir", { p_carga: c.id, p_itens: [{ k: i.k, qtd: i.qtd, subiu }] });
     if (er) { erroPz(er); if (er.code) { CG.falta = null; return desenhar(); } b.disabled = false; return; }
-    CG.falta = null; if (c.cega) return telaCarregar().catch(e => console.warn(e)); // só o banco sabe se bateu
+    CG.falta = null; if (c.cega) { // só o banco sabe se bateu; o que já foi digitado em outro produto continua na tela
+      const rasc = [...tela.querySelectorAll(".cg-c")].map(f => [itens[f.dataset.ff].k, [...f.querySelectorAll("input")].map(x => x.value)]).filter(([k, v]) => k !== i.k && v.some(x => x)), y = scrollY;
+      await telaCarregar().catch(e => console.warn(e));
+      for (const [k, v] of rasc) { const f = tela.querySelector(`.cg-c[data-ff="${CG.c.itens.findIndex(z => z.k === k)}"]`); if (!f) continue; while (f.querySelectorAll("input").length < v.length && f.querySelector("[data-mais]")) f.querySelector("[data-mais]").click(); f.querySelectorAll("input").forEach((x, n) => x.value = v[n] ?? ""); }
+      document.activeElement?.blur(); scrollTo(0, y); return; }
     i.subiu = subiu; i.bate = subiu === i.qtd; c.conferida_em = null; pintarCarregar(!!CG.sit).catch(e => console.warn(e)); };
   const extra = async (b, fn, args) => { b.disabled = true; const er = await chamarPz(fn, args); if (er) { erroPz(er); b.disabled = false; return; } CG.extra = false; telaCarregar().catch(e => console.warn(e)); };
   $("#cg-volta").addEventListener("click", () => { CG.aberta = null; desenhar(); });
   tela.querySelectorAll("[data-ok]").forEach(b => b.addEventListener("click", () => { const i = itens[b.dataset.ok]; grava(i, i.qtd ?? 1, b); }));
   tela.querySelectorAll("[data-des]").forEach(b => b.addEventListener("click", () => grava(itens[b.dataset.des], null, b)));
   tela.querySelectorAll("[data-fa]").forEach(b => b.addEventListener("click", () => { CG.falta = itens[b.dataset.fa].k; pintarCarregar(); $("#cg-q")?.focus(); }));
-  tela.querySelectorAll("[data-ff]").forEach(f => f.addEventListener("submit", e => { e.preventDefault(); grava(itens[f.dataset.ff], Number(f.querySelector("input").value), f.querySelector("button")); }));
+  tela.querySelectorAll("[data-ff]").forEach(f => f.addEventListener("submit", e => { e.preventDefault(); const l = [...f.querySelectorAll("input")];
+    if (l.every(c => c.value === "")) { toast("Digite quanto você contou. Se não subiu nada, digite 0."); l[0].focus(); return; }
+    grava(itens[f.dataset.ff], Math.round(l.reduce((t, c) => t + Number(c.value) * Number(c.dataset.mult || 1), 0) * 1000) / 1000, f.querySelector("button.bt")); }));
+  tela.querySelectorAll("[data-mais]").forEach(b => b.addEventListener("click", () => { const c = b.previousElementSibling.cloneNode(true); c.querySelector("input").value = ""; b.before(c); c.querySelector("input").focus(); }));
   tela.querySelectorAll("[data-tira]").forEach(b => b.addEventListener("click", () => extra(b, "carregar_extra_tirar", { p_id: Number(b.dataset.tira) })));
   $("#cx-abre")?.addEventListener("click", () => { CG.extra = true; pintarCarregar(); $("#cx-d")?.focus(); });
   $("#cx-f")?.addEventListener("submit", e => { e.preventDefault(); extra(e.target.querySelector("button"), "carregar_extra", { p_carga: c.id, p_descricao: $("#cx-d").value, p_qtd: Number($("#cx-q").value), p_unidade: $("#cx-u").value }); });
