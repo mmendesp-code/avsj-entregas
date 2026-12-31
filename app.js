@@ -150,7 +150,7 @@ function abasDoPapel() {
   if (eu.papel === "operador") return [["pesagem", "Pesagem"], ["tv", "TV do pátio"]];
   if (eu.papel === "tv") return comMapa([["tv", "TV do pátio"]]);
   if (eu.papel === "vendedor") return [["clientes", "Entregas"], ["avisos", "Avisos"], ["conta", "Minha conta"]];
-  return comMapa([["painel", "Painel"], ["importar", "Importar notas"], ["montar", "Montar carga"], ["rotas", "Rotas"], ["romaneio", "Romaneio"], ["pesagem", "Pesagem"], ["tv", "TV do pátio"], ["faturar", "Pode faturar"], ["pesos", "Veículos e pesos"], ["cargasteste", "Cargas (teste)"], ["avisos", "Avisos"], ["pessoas", "Pessoas"], ["conta", "Minha conta"]]);
+  return comMapa([["painel", "Painel"], ["importar", "Importar notas"], ["montar", "Montar carga"], ["rotas", "Rotas"], ["romaneio", "Romaneio"], ["pesagem", "Pesagem"], ["tv", "TV do pátio"], ["faturar", "Pode faturar"], ["pesos", "Veículos e pesos"], ...(eu.papel === "gestor" ? [["custos", "Custos"]] : []), ["cargasteste", "Cargas (teste)"], ["avisos", "Avisos"], ["pessoas", "Pessoas"], ["conta", "Minha conta"]]);
 }
 async function montarAbas() {
   let pend = 0;
@@ -169,7 +169,7 @@ function ouvirAvisos() {
 }
 
 function desenhar() {
-  const f = { rota: telaRota, avisos: telaAvisos, clientes: telaClientesVendedor, painel: telaPainel, romaneio: telaRomaneio, importar: telaImportar, montar: telaMontar, rotas: telaRotas, pesos: telaPesos, cargasteste: telaCargasTeste, pessoas: telaPessoas, conta: telaConta, pesagem: telaPesagem, tv: telaTv, faturar: telaFaturar, mapa: async () => (await carregarMapa()).tv() }[aba];
+  const f = { rota: telaRota, avisos: telaAvisos, clientes: telaClientesVendedor, painel: telaPainel, romaneio: telaRomaneio, importar: telaImportar, montar: telaMontar, rotas: telaRotas, pesos: telaPesos, custos: telaCustos, cargasteste: telaCargasTeste, pessoas: telaPessoas, conta: telaConta, pesagem: telaPesagem, tv: telaTv, faturar: telaFaturar, mapa: async () => (await carregarMapa()).tv() }[aba];
   document.body.classList.toggle("na-tv", aba === "tv" || aba === "mapa");
   tela.innerHTML = `<p class="carregando">Carregando…</p>`;
   f().catch(e => { console.error(e); tela.innerHTML = `<p class="erro">Não consegui carregar: ${esc(e.message || e)}</p>`; });
@@ -904,7 +904,7 @@ async function telaMontar() {
   const todas = data || [];
   const cidades = [...new Set(todas.map(e => e.clientes?.cidade).filter(Boolean))].sort();
   const vis = todas.filter(e => (!st.de || diaDoc(e) >= st.de) && (!st.ate || diaDoc(e) <= st.ate) && (!st.cidade || e.clientes?.cidade === st.cidade) && (!st.empresa || String(e.empresa_id) === st.empresa) && (!rota || naRota(rota, e.clientes, rotasL)))
-    .sort(rota ? (a, b) => compararRota(rota)(a.clientes, b.clientes) || diaDoc(a).localeComparediaDoc(b)
+    .sort(rota ? (a, b) => compararRota(rota)(a.clientes, b.clientes) || diaDoc(a).localeCompare(diaDoc(b))
       : (a, b) => ((a.clientes?.cidade || "") + (a.clientes?.nome || "") + diaDoc(a)).localeCompare((b.clientes?.cidade || "") + (b.clientes?.nome || "") + diaDoc(b)));
   // equilíbrio: cargas de hoje em diante, por dia
   const dias = [...new Set((abertas || []).filter(c => c.data >= hoje()).map(c => c.data))];
@@ -1237,6 +1237,157 @@ async function telaPesos() {
     if (!(v > 0)) { toast("Informe o peso em kg de uma unidade, por exemplo 0,4 para 400 g."); return; }
     const { error } = await sb.from("produtos_peso").upsert({ empresa_id: x.empresa_id, codigo: x.codigo, peso_kg_unidade: v, descricao: x.descricao, atualizado_em: new Date().toISOString() });
     toast(error ? "Erro: " + error.message : "Peso salvo e notas recalculadas."); if (!error) desenhar(); }));
+}
+
+// ---------- Custos da frota (só gestor) ----------
+// Lê as notas de entrada (o mesmo ZIP exportado do Kapty): posto (placa, km, litros) e autopeças. O resto do arquivo é ignorado e não é gravado.
+async function abrirZip(arq) { // ZIP comum, lido no próprio navegador
+  const b = new Uint8Array(await arq.arrayBuffer()), v = new DataView(b.buffer); let f = b.length - 22;
+  while (f >= 0 && v.getUint32(f, true) !== 0x06054b50) f--;
+  if (f < 0) throw new Error(arq.name + ": não consegui abrir o ZIP");
+  const saida = []; let p = v.getUint32(f + 16, true);
+  for (let i = v.getUint16(f + 10, true); i > 0; i--) {
+    if (v.getUint32(p, true) !== 0x02014b50) throw new Error(arq.name + ": ZIP incompleto");
+    const met = v.getUint16(p + 10, true), tam = v.getUint32(p + 20, true), nl = v.getUint16(p + 28, true), loc = v.getUint32(p + 42, true);
+    const nome = new TextDecoder().decode(b.subarray(p + 46, p + 46 + nl)); p += 46 + nl + v.getUint16(p + 30, true) + v.getUint16(p + 32, true);
+    if (!/\.xml$/i.test(nome)) continue;
+    const ini = loc + 30 + v.getUint16(loc + 26, true) + v.getUint16(loc + 28, true), dados = b.subarray(ini, ini + tam);
+    if (met !== 0 && met !== 8) throw new Error(nome + ": compactação não suportada");
+    saida.push({ nome, texto: met ? await new Response(new Blob([dados]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text() : new TextDecoder().decode(dados) });
+  }
+  return saida;
+}
+const limpaPlaca = p => String(p || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+function difPlaca(a, b) { // letras trocadas, faltando ou sobrando
+  let ant = [...Array(b.length + 1).keys()];
+  for (let i = 1; i <= a.length; i++) { const l = [i]; for (let j = 1; j <= b.length; j++) l[j] = Math.min(ant[j] + 1, l[j - 1] + 1, ant[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); ant = l; }
+  return ant[b.length];
+}
+function sugerirPlaca(lida, frota) { // placa da frota mais parecida, se só uma servir; senão a própria (veículo de fora)
+  const p = limpaPlaca(lida); if (!p) return null; if (frota.includes(p)) return p;
+  const um = frota.filter(f => difPlaca(p, f) === 1); if (um.length === 1) return um[0];
+  const pre = frota.filter(f => f.slice(0, 3) === p.slice(0, 3)); if (pre.length === 1 && (p.length < 7 || difPlaca(p, pre[0]) === 2)) return pre[0];
+  return p.length === 7 ? p : null;
+}
+const NCM_AUTO = /^(870[89]|40[01]\d|84(09|13|21|82|83|84)|85(07|11|12|39)|2710|3403|3819|3820|6813|7007|7009|9029|31021)/;
+const cent = v => Math.round(v * 100) / 100;
+function lerCusto(texto, nomeArq, cnpjAv, frota) { // devolve a nota de posto ou de peças, ou null quando não é custo da frota
+  const n = lerNFe(texto, nomeArq); if (!n.autorizada) throw new Error(`NF ${n.nNF}: nota não autorizada`);
+  if (n.destDoc !== cnpjAv || n.emitCnpj.slice(0, 8) === cnpjAv.slice(0, 8)) return null;
+  const doc = new DOMParser().parseFromString(texto, "application/xml"), t1 = (el, tag) => el?.getElementsByTagNameNS("*", tag)[0]?.textContent?.trim() || "";
+  const inf = t1(doc, "infCpl"), emit = doc.getElementsByTagNameNS("*", "emit")[0], hora = t1(doc, "dhEmi");
+  const ncm = [...doc.getElementsByTagNameNS("*", "det")].map(d => t1(d, "NCM"));
+  const bruto = n.itens.reduce((t, i) => t + i.valor, 0), fator = bruto ? n.valor / bruto : 1; // o desconto da nota é dividido entre os itens
+  const comb = n.itens.filter(i => /^LT?$/i.test(i.unidade) && /DIESEL|GASOLINA|ETANOL/i.test(i.descricao)), fora = n.itens.filter(i => !comb.includes(i));
+  const nota = { chave: n.chave, nota: n.nNF, emissao: n.emissao, fornecedor: t1(emit, "xNome"), cnpj: n.emitCnpj, valor: n.valor, abastecimentos: [], pecas: [] };
+  const peca = placa => i => ({ n_item: i.n_item, placa_lida: placa || null, placa: sugerirPlaca(placa, frota), descricao: i.descricao, quantidade: i.quantidade, valor: cent(i.valor * fator) });
+  if (comb.length || /ODOM(ETRO)?:/i.test(inf)) {
+    nota.tipo = "posto";
+    const l = Math.round(comb.reduce((t, i) => t + i.quantidade, 0) * 1000) / 1000, v = cent(comb.reduce((t, i) => t + i.valor, 0) * fator), nomeC = comb.map(i => i.descricao).join(" / ").slice(0, 80) || null;
+    const ab = (cupom, em, so_data, lida, km, mot, litros, valor) => { const placa = sugerirPlaca(lida, frota);
+      nota.abastecimentos.push({ seq: nota.abastecimentos.length + 1, cupom, em, so_data, placa_lida: lida || null, placa, km_lido: Number(km) || 0, km: Number(km) || null, litros, valor, combustivel: nomeC, motorista: frota.includes(placa) ? (mot || "").replace(/[.\s]+$/, "").toUpperCase() || null : null }); };
+    const cup = [...inf.matchAll(/N:(\d+)\|Data:\s*(\d\d)\/(\d\d)\/(\d{4}),\s*Placa:\s*([^,;]*),\s*Odometro:\s*(\d+)(?:[^;]*?MOT:\s*([^;]*))?/gi)];
+    if (cup.length) for (const c of cup) ab(c[1], `${c[4]}-${c[3]}-${c[2]}T12:00:00-03:00`, true, c[5].trim(), c[6], c[7], cup.length === 1 ? l : null, cup.length === 1 ? v : null); // nota da quinzena: sem litros por cupom
+    else ab(null, hora, false, (inf.match(/PLACA:\s*(?!ODOM)(\S+)/i) || [])[1], (inf.match(/ODOM:\s*(\d+)/i) || [])[1], (inf.match(/MOT:\s*(.*?)\s*(?:REQ:|\/|$)/i) || [])[1], l, v);
+    nota.pecas = fora.map(peca(nota.abastecimentos.length === 1 ? nota.abastecimentos[0].placa_lida : null));
+    return nota;
+  }
+  const lida = [...inf.matchAll(/PLACAS?:?\s*([A-Z]{3}-?\d[A-Z0-9]\d\d)\b/gi)].map(m => limpaPlaca(m[1])), daFrota = lida.find(p => frota.includes(sugerirPlaca(p, frota)));
+  if (!daFrota && !ncm.some(x => NCM_AUTO.test(x))) return null;
+  nota.tipo = "pecas"; nota.pecas = n.itens.map(peca(daFrota || lida[0])); return nota;
+}
+const diaSP = s => new Date(s).toLocaleDateString("sv", { timeZone: "America/Sao_Paulo" });
+const ordemAb = (a, b) => a.dia.localeCompare(b.dia) || (a.so_data || b.so_data ? (a.km || 0) - (b.km || 0) : a.em.localeCompare(b.em)) || a.id - b.id;
+// Leituras que fazem sentido juntas: a maior sequência em que o km só sobe e não passa de 900 km por dia. No empate, perde a leitura com placa digitada errada. O resto fica fora da conta e vai para "A conferir".
+function sequenciaKm(l) {
+  const c = l.filter(r => r.km), peso = [], de = [];
+  c.forEach((r, i) => { peso[i] = r.conferido ? 1000 : limpaPlaca(r.placa_lida) === r.placa ? 1 : .9; de[i] = -1; const p0 = peso[i];
+    for (let j = 0; j < i; j++) { const d = r.km - c[j].km, dias = (new Date(r.dia) - new Date(c[j].dia)) / 864e5; if (d >= 0 && d <= 900 * (dias + 1) && peso[j] + p0 > peso[i]) { peso[i] = peso[j] + p0; de[i] = j; } } });
+  const ok = new Set(); for (let i = peso.indexOf(Math.max(...peso)); i >= 0; i = de[i]) ok.add(c[i].id); return ok;
+}
+// Consumo só dos trechos em que se sabe os litros de todos os abastecimentos entre uma leitura e a outra. Trecho que vira o mês é dividido pelos dias de cada mês.
+function medirFrota(abast, pecas, frota) {
+  const trechos = [], ok = new Set();
+  for (const placa of frota) {
+    const l = abast.filter(r => r.placa === placa).sort(ordemAb), s = sequenciaKm(l); s.forEach(i => ok.add(i));
+    let ant = null, lt = 0, rs = 0, falta = false;
+    for (const r of l) { if (r.litros == null) falta = true; else { lt += Number(r.litros); rs += Number(r.valor || 0); }
+      if (!s.has(r.id)) continue;
+      if (ant) { const dias = Math.round((new Date(r.dia) - new Date(ant.dia)) / 864e5), porMes = {};
+        for (let d = 1; d <= dias; d++) { const m = addDias(ant.dia, d).slice(0, 7); porMes[m] = (porMes[m] || 0) + 1 / dias; } if (!dias) porMes[r.dia.slice(0, 7)] = 1;
+        for (const m in porMes) trechos.push({ placa, mes: m, km: (r.km - ant.km) * porMes[m], medido: !falta, lt: lt * porMes[m], rs: rs * porMes[m] }); }
+      ant = r; lt = rs = 0; falta = false; }
+  }
+  return { ok, somar(placa, mes) { const t = trechos.filter(x => (!placa || x.placa === placa) && (!mes || x.mes === mes)), m = t.filter(x => x.medido), s = (l, k) => l.reduce((a, x) => a + x[k], 0);
+    const doMes = l => l.filter(x => (placa ? x.placa === placa : frota.includes(x.placa)) && (!mes || x.dia.slice(0, 7) === mes));
+    const kmM = s(m, "km"), lt = s(m, "lt"), rs = s(m, "rs");
+    return { km: s(t, "km"), kmM, kml: lt && kmM ? kmM / lt : null, rkm: kmM && rs ? rs / kmM : null, litros: s(doMes(abast), "litrosN"), diesel: s(doMes(abast), "valorN"), pecas: s(doMes(pecas), "valorN") }; } };
+}
+async function lerTudo(tabela, desde) { const l = []; for (let i = 0; ; i += 1000) { const { data, error } = await sb.from(tabela).select("*").gte("em", desde).order("id").range(i, i + 999); if (error) throw error; l.push(...data); if (data.length < 1000) return l; } }
+async function telaCustos() {
+  const st = telaCustos.f || (telaCustos.f = { mes: null });
+  const desde = addDias(hoje(), -400);
+  const [{ data: veics, error: eV }, abast, pecas, { data: notas, error: eN }] = await Promise.all([sb.from("veiculos").select("placa,descricao,capacidade_kg,ativo").order("placa"), lerTudo("custo_abastecimentos", desde), lerTudo("custo_pecas", desde), sb.from("custo_notas").select("chave,nota,fornecedor,valor,emissao").gte("emissao", desde).limit(1000).order("emissao", { ascending: false })]);
+  if (eV || eN) throw eV || eN;
+  const frota = veics.map(v => v.placa), nN = Object.fromEntries(notas.map(n => [n.chave, n]));
+  for (const r of abast) Object.assign(r, { dia: diaSP(r.em), litrosN: Number(r.litros || 0), valorN: Number(r.valor || 0) });
+  for (const r of pecas) Object.assign(r, { dia: r.em, valorN: Number(r.valor || 0) });
+  const med = medirFrota(abast, pecas, frota), meses = [...new Set([...abast, ...pecas].map(r => r.dia.slice(0, 7)))].sort().reverse();
+  if (st.mes == null || (st.mes && !meses.includes(st.mes))) st.mes = meses[0] || "";
+  const nomeMes = m => m.split("-").reverse().join("/"), noMes = r => !st.mes || r.dia.slice(0, 7) === st.mes;
+  const tot = med.somar(null, st.mes), linhas = veics.map(v => ({ ...v, tipo: (v.descricao || "").split(/[\s(]/)[0], ...med.somar(v.placa, st.mes) })).filter(v => v.ativo || v.km || v.diesel || v.pecas);
+  // fora do padrão: 15% abaixo da mediana dos veículos de mesma capacidade (3 ou mais) ou 15% abaixo do próprio consumo nos meses anteriores
+  const avisos = [];
+  for (const v of linhas) { if (!v.kml || v.kmM < 500) continue;
+    const par = linhas.filter(o => o.kml && o.kmM >= 500 && o.capacidade_kg && Math.abs(o.capacidade_kg / v.capacidade_kg - 1) <= .05).map(o => o.kml).sort((a, b) => a - b);
+    const medi = par.length ? (par[(par.length - 1) >> 1] + par[par.length >> 1]) / 2 : 0;
+    if (par.length >= 3 && v.kml < .85 * medi) { v.fora = true; avisos.push(`<b>${esc(v.placa)}</b> faz ${num(v.kml, 1)} km por litro; os parecidos com ele fazem perto de ${num(medi, 1)}. Se rodasse nesse padrão, gastaria uns ${brl(v.kmM * v.rkm * (1 - v.kml / medi))} a menos nos ${num(v.kmM)} km medidos.`); }
+    const antes = st.mes ? meses.filter(m => m < st.mes).map(m => med.somar(v.placa, m)).filter(m => m.kml) : [], kA = antes.reduce((t, m) => t + m.kmM, 0), lA = antes.reduce((t, m) => t + m.kmM / m.kml, 0);
+    if (kA >= 500 && v.kml < .85 * kA / lA) { v.fora = true; avisos.push(`<b>${esc(v.placa)}</b> caiu de ${num(kA / lA, 1)} para ${num(v.kml, 1)} km por litro em relação aos meses anteriores.`); } }
+  // o que precisa de olho humano
+  const duv = r => r.conferido ? null : !r.placa ? "sem placa na nota" : !frota.includes(r.placa) ? null : limpaPlaca(r.placa_lida) !== r.placa ? "placa digitada errada" : "km_lido" in r && !med.ok.has(r.id) ? (r.km ? "km não combina com os outros" : "sem km") : null;
+  const duvidas = [...abast.map(r => ({ r, t: "a", m: duv(r) })), ...pecas.filter((r, i) => pecas.findIndex(x => x.chave === r.chave && !x.conferido) === i).map(r => ({ r, t: "p", m: duv(r) }))].filter(x => x.m).sort((a, b) => b.r.dia.localeCompare(a.r.dia));
+  const viz = r => { const l = abast.filter(x => x.placa === r.placa && med.ok.has(x.id) && x.id !== r.id).sort(ordemAb); return [l.filter(x => ordemAb(x, r) < 0).pop(), l.find(x => ordemAb(x, r) > 0)].filter(Boolean).map(x => `${num(x.km)} em ${dataBR(x.dia).slice(0, 5)}`).join(" · "); };
+  const outros = abast.filter(r => noMes(r) && r.placa && !frota.includes(r.placa)), porOutro = [...new Set(outros.map(r => r.placa))].map(p => ({ p, l: outros.filter(r => r.placa === p) })), semSep = [...new Set(abast.filter(r => noMes(r) && r.litros == null).map(r => r.chave))];
+  const pecasMes = pecas.filter(r => noMes(r) && (!r.placa || frota.includes(r.placa))), semPl = pecasMes.filter(r => !r.placa).reduce((t, r) => t + r.valorN, 0);
+  const abMes = abast.filter(r => noMes(r) && (!r.placa || frota.includes(r.placa))).sort(ordemAb).reverse(), traco = (v, f) => v ? f(v) : "—";
+  tela.innerHTML = `<h1>Custos da frota</h1><p class="sub">Km, consumo e gasto por veículo, tirados das notas do posto e das autopeças. Só o gestor vê esta aba.</p>
+    <div class="cartao sem-impr"><label for="cu-arq">Notas de entrada (o ZIP do Kapty ou os XMLs)</label><input id="cu-arq" type="file" accept=".zip,.xml" multiple><p class="pequeno">Pode mandar o arquivo inteiro: o app separa o que é da frota e pula nota repetida.</p><div id="cu-prev"></div></div>
+    ${meses.length ? `<label for="cu-mes">Mês</label><select id="cu-mes" style="max-width:14em">${meses.map(m => `<option value="${m}" ${m === st.mes ? "selected" : ""}>${nomeMes(m)}</option>`).join("")}<option value="" ${st.mes ? "" : "selected"}>Todos</option></select>
+    <div class="numeros"><div><b>${num(tot.km)}</b><span>km rodados</span></div><div><b>${traco(tot.kml, v => num(v, 1))}</b><span>km por litro</span></div><div><b>${traco(tot.rkm, brl)}</b><span>de diesel por km</span></div><div><b>${brl(tot.pecas + semPl)}</b><span>em peças e óleo</span></div></div>
+    ${avisos.map(a => `<p class="alerta">${a}</p>`).join("")}
+    <div class="scroll"><table><thead><tr><th>Veículo</th><th class="v">Km</th><th class="v">Km por litro</th><th class="v">Diesel por km</th><th class="v">Diesel com litros na nota</th><th class="v">Peças e óleo</th></tr></thead><tbody>
+    ${linhas.sort((a, b) => b.km - a.km).map(v => `<tr><td><b>${esc(v.placa)}</b> <span class="pequeno">${esc(v.tipo)}</span></td><td class="v">${traco(v.km, num)}</td><td class="v ${v.fora ? "alerta" : ""}">${traco(v.kml, x => num(x, 1))}</td><td class="v">${traco(v.rkm, brl)}</td><td class="v">${traco(v.diesel, brl)}</td><td class="v">${traco(v.pecas, brl)}</td></tr>`).join("")}
+    ${semPl ? `<tr><td colspan="5">Peças sem placa na nota</td><td class="v">${brl(semPl)}</td></tr>` : ""}<tr><td><b>Total</b></td><td class="v"><b>${num(tot.km)}</b></td><td class="v"><b>${traco(tot.kml, x => num(x, 1))}</b></td><td class="v"><b>${traco(tot.rkm, brl)}</b></td><td class="v"><b>${brl(tot.diesel)}</b></td><td class="v"><b>${brl(tot.pecas + semPl)}</b></td></tr></tbody></table></div>
+    <p class="pequeno">Km é a diferença entre as leituras feitas na bomba. O consumo usa só os trechos com litros conhecidos: ${num(tot.kmM)} dos ${num(tot.km)} km.${semSep.length ? ` ${plural(semSep.length, "nota junta", "notas juntam")} vários abastecimentos sem separar litros por placa (${semSep.map(c => `NF ${esc(nN[c]?.nota)}, ${brl(nN[c]?.valor)}`).join("; ")}): dão o km, mas não entram no gasto por veículo. O valor inclui veículos de fora da frota.` : ""} Mão de obra de oficina vem em nota de serviço e não aparece aqui.</p>
+    <h2>A conferir${duvidas.length ? ` (${duvidas.length})` : ""}</h2>${duvidas.length ? `<p class="sub">Já deixei a sugestão preenchida. Km em branco fica fora da conta, sem estragar o resto. <button class="bt sec mini" id="cu-todas">Confirmar as que têm placa</button></p>
+    <div class="scroll"><table><thead><tr><th>Data</th><th>O que veio na nota</th><th>Placa</th><th>Km</th><th></th></tr></thead><tbody>${duvidas.map(({ r, t, m }, i) => `<tr><td>${dataBR(r.dia).slice(0, 5)}<div class="pequeno">NF ${esc(nN[r.chave]?.nota || "")}</div></td><td><span class="alerta">${m}</span><div class="pequeno">${t === "a" ? `${esc(r.placa_lida || "sem placa")} · km ${num(r.km_lido)}${r.litros ? ` · ${num(r.litros, 1)} L` : ""}${r.motorista ? " · " + esc(r.motorista) : ""}${r.placa ? `<br>vizinhos: ${viz(r) || "nenhum"}` : ""}` : (l => `${esc(nN[r.chave]?.fornecedor || "")}<br>${esc(l[0].descricao)}${l.length > 1 ? ` e mais ${l.length - 1}` : ""} · ${brl(l.reduce((s, x) => s + x.valorN, 0))}`)(pecas.filter(x => x.chave === r.chave && !x.conferido))}</div></td>
+      <td><select data-cp="${i}" aria-label="Placa" style="min-width:8.5em"><option value="">não sei</option>${[...new Set([...frota, ...(r.placa ? [r.placa] : [])])].map(p => `<option ${p === r.placa ? "selected" : ""}>${esc(p)}</option>`).join("")}<option value="FORA">outro veículo</option></select></td>
+      <td>${t === "a" ? `<input data-ck="${i}" type="number" min="0" aria-label="Km" style="width:7.5em" value="${med.ok.has(r.id) ? r.km : ""}">` : ""}</td><td><button class="bt sec mini" data-cs="${i}">Confirmar</button></td></tr>`).join("")}</tbody></table></div>` : `<p class="vazio">Nada pendente.</p>`}
+    <details><summary>Abastecimentos da frota (${abMes.length})</summary><div class="scroll"><table><thead><tr><th>Data</th><th>Placa</th><th class="v">Km</th><th class="v">Litros</th><th class="v">Valor</th><th>Motorista</th></tr></thead><tbody>${abMes.map(r => `<tr><td>${dataBR(r.dia).slice(0, 5)}</td><td>${esc(r.placa || "?")}</td><td class="v">${med.ok.has(r.id) ? num(r.km) : `<span class="alerta">${r.km_lido ? num(r.km_lido) + " fora" : "—"}</span>`}</td><td class="v">${r.litros == null ? "—" : num(r.litros, 1)}</td><td class="v">${r.valor == null ? "—" : brl(r.valor)}</td><td>${esc(r.motorista || "")}</td></tr>`).join("")}</tbody></table></div></details>
+    <details><summary>Peças e óleo (${pecasMes.length})</summary><div class="scroll"><table><thead><tr><th>Data</th><th>Placa</th><th>Item</th><th>Fornecedor</th><th class="v">Valor</th></tr></thead><tbody>${pecasMes.map(r => `<tr><td>${dataBR(r.dia).slice(0, 5)}</td><td>${esc(r.placa || "?")}</td><td>${esc(r.descricao)}</td><td>${esc(nN[r.chave]?.fornecedor || "")}</td><td class="v">${brl(r.valor)}</td></tr>`).join("")}</tbody></table></div></details>
+    ${porOutro.length ? `<details><summary>Outros veículos no posto (${porOutro.length})</summary><p class="pequeno">Vendedores e carros de passeio. Não entram no custo de entrega.</p><div class="scroll"><table><thead><tr><th>Placa</th><th class="v">Vezes</th><th class="v">Gasto com valor na nota</th></tr></thead><tbody>${porOutro.map(x => `<tr><td>${esc(x.p)}</td><td class="v">${x.l.length}</td><td class="v">${brl(x.l.reduce((t, r) => t + r.valorN, 0))}</td></tr>`).join("")}</tbody></table></div></details>` : ""}` : `<p class="vazio">Nenhuma nota ainda. Envie o arquivo de entradas acima.</p>`}`;
+  $("#cu-mes")?.addEventListener("change", e => { st.mes = e.target.value; desenhar(); });
+  const salvar = async i => { const { r, t } = duvidas[i], p = tela.querySelector(`[data-cp="${i}"]`).value;
+    if (!p) throw new Error("Escolha a placa ou “outro veículo”.");
+    const lida = limpaPlaca(r.placa_lida), upd = { placa: p === "FORA" ? (lida && !frota.includes(lida) ? lida : "FORA") : p, conferido: true }; if (t === "a") upd.km = Number(tela.querySelector(`[data-ck="${i}"]`).value) || null;
+    const { data, error } = await (t === "a" ? sb.from("custo_abastecimentos").update(upd).eq("id", r.id) : sb.from("custo_pecas").update(upd).eq("chave", r.chave).eq("conferido", false)).select("chave"); /* peça: vale para a nota inteira */ if (error) throw error; if (!data?.length) throw new Error("não gravou"); };
+  tela.querySelectorAll("[data-cs]").forEach(b => b.addEventListener("click", async () => { b.disabled = true; try { await salvar(Number(b.dataset.cs)); desenhar(); } catch (e) { b.disabled = false; toast(e.message); } }));
+  $("#cu-todas")?.addEventListener("click", async e => { e.target.disabled = true; try { for (let i = 0; i < duvidas.length; i++) if (tela.querySelector(`[data-cp="${i}"]`).value) await salvar(i); } catch (er) { toast("Parou no meio: " + er.message); } desenhar(); });
+  $("#cu-arq").addEventListener("change", async e => {
+    const cx = $("#cu-prev"), av = empresas.find(x => x.codigo === "avicola")?.cnpj; cx.innerHTML = `<p class="carregando">Lendo…</p>`;
+    const erros = [], novas = new Map(), canc = new Set(); let lidas = 0;
+    try { for (const f of e.target.files) for (const x of /\.zip$/i.test(f.name) ? await abrirZip(f) : [{ nome: f.name, texto: await f.text() }]) {
+      if (/<(\w+:)?infEvento\b/.test(x.texto)) { if (/<tpEvento>11011[12]</.test(x.texto)) canc.add((x.texto.match(/<chNFe>(\d{44})</) || [])[1]); continue; } // cancelamento
+      lidas++; try { const n = lerCusto(x.texto, x.nome, av, frota); if (n) novas.set(n.chave, n); } catch (er) { erros.push(er.message); } }
+    } catch (er) { erros.push(er.message); }
+    canc.forEach(c => novas.delete(c));
+    const ch = [...novas.keys()]; let ja = 0;
+    for (let j = 0; j < ch.length; j += 100) { const { data, error } = await sb.from("custo_notas").select("chave").in("chave", ch.slice(j, j + 100)); if (error) { cx.innerHTML = `<p class="erro">Não consegui ver o que já foi importado: ${esc(error.message)}</p>`; return; } data.forEach(x => { novas.delete(x.chave); ja++; }); }
+    const l = [...novas.values()], so = t => l.filter(n => n.tipo === t), v = x => brl(x.reduce((t, n) => t + n.valor, 0));
+    cx.innerHTML = `${erros.length ? `<p class="erro">${erros.map(esc).join("<br>")}</p>` : ""}<p>${plural(lidas, "nota lida", "notas lidas")}: <b>${so("posto").length} do posto</b> (${v(so("posto"))}) e <b>${so("pecas").length} de peças</b> (${v(so("pecas"))}) para gravar.${ja ? ` ${plural(ja, "já estava", "já estavam")} no app.` : ""} O resto é mercadoria e fica de fora.</p>${l.length ? `<button class="bt" id="cu-ok">Gravar</button>` : ""}`;
+    $("#cu-ok")?.addEventListener("click", async ev => { ev.target.disabled = true; const { data, error } = await sb.rpc("custos_gravar", { p: l }); if (error) { ev.target.disabled = false; toast("Não gravou: " + error.message, 8000); return; } st.mes = null; toast(`${plural(data, "nota gravada", "notas gravadas")}.`); desenhar(); });
+  });
 }
 
 // ---------- TESTE (fase 1): sugestão de cargas pelos pedidos do Velis ----------
