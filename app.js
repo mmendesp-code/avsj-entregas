@@ -153,11 +153,11 @@ function carregarMapa() {
 const comMapa = l => CONFIG.mapa?.primeiro ? [["mapa", "TV do mapa"], ...l] : CONFIG.mapa ? l.flatMap(a => a[0] === "tv" ? [a, ["mapa", "TV do mapa"]] : [a]) : l;
 
 function abasDoPapel() {
-  if (eu.papel === "motorista") return [["rota", "Minha rota"]];
-  if (eu.papel === "operador") return [["pesagem", "Pesagem"], ["tv", "TV do pátio"]];
+  if (eu.papel === "motorista") return [["rota", "Minha rota"], ...(CONFIG.etapas ? [["carregar", "Conferir carga"]] : [])];
+  if (eu.papel === "operador") return [["pesagem", "Pesagem"], ...(CONFIG.etapas ? [["carregar", "Conferir carga"], ["volta", "Volta"]] : []), ["tv", "TV do pátio"]];
   if (eu.papel === "tv") return comMapa([["tv", "TV do pátio"]]);
   if (eu.papel === "vendedor") return [...(CONFIG.retirada ? [["hoje", "Acompanhar"], ["clientes", "Histórico"]] : [["clientes", "Entregas"]]), ["avisos", "Avisos"], ["conta", "Minha conta"]];
-  return comMapa([["painel", "Painel"], ["importar", "Importar notas"], ["montar", "Montar carga"], ["rotas", "Rotas"], ["romaneio", "Romaneio"], ["pesagem", "Pesagem"], ["tv", "TV do pátio"], ["faturar", "Pode faturar"], ["pesos", "Veículos e pesos"], ...(eu.papel === "gestor" ? [["custos", "Custos"]] : []), ["cargasteste", "Cargas (teste)"], ["avisos", "Avisos"], ["pessoas", "Pessoas"], ["conta", "Minha conta"]]);
+  return comMapa([["painel", "Painel"], ["importar", "Importar notas"], ["montar", "Montar carga"], ["rotas", "Rotas"], ["romaneio", "Romaneio"], ["pesagem", "Pesagem"], ["tv", "TV do pátio"], ["faturar", "Pode faturar"], ...(CONFIG.etapas ? [["carregar", "Conferir carga"], ["volta", "Volta"]] : []), ["pesos", "Veículos e pesos"], ...(eu.papel === "gestor" ? [["custos", "Custos"]] : []), ["cargasteste", "Cargas (teste)"], ["avisos", "Avisos"], ["pessoas", "Pessoas"], ["conta", "Minha conta"]]);
 }
 async function montarAbas() {
   let pend = 0;
@@ -176,7 +176,7 @@ function ouvirAvisos() {
 }
 
 function desenhar() {
-  const f = { rota: telaRota, hoje: telaVendedor, avisos: telaAvisos, clientes: telaClientesVendedor, painel: telaPainel, romaneio: telaRomaneio, importar: telaImportar, montar: telaMontar, rotas: telaRotas, pesos: telaPesos, custos: telaCustos, cargasteste: telaCargasTeste, pessoas: telaPessoas, conta: telaConta, pesagem: telaPesagem, tv: telaTv, faturar: telaFaturar, mapa: async () => (await carregarMapa()).tv() }[aba];
+  const f = { rota: telaRota, hoje: telaVendedor, avisos: telaAvisos, clientes: telaClientesVendedor, painel: telaPainel, romaneio: telaRomaneio, importar: telaImportar, montar: telaMontar, rotas: telaRotas, pesos: telaPesos, custos: telaCustos, cargasteste: telaCargasTeste, pessoas: telaPessoas, conta: telaConta, pesagem: telaPesagem, tv: telaTv, faturar: telaFaturar, carregar: telaCarregar, volta: telaVolta, mapa: async () => (await carregarMapa()).tv() }[aba];
   document.body.classList.toggle("na-tv", aba === "tv" || aba === "mapa"); document.body.classList.toggle("largo", aba === "hoje");
   // a rota já aberta fica na tela até a nova chegar: apagar antes fazia o celular voltar ao topo a cada marcação
   if (!(aba === "rota" && $("#paradas") || aba === "hoje" && $("#vd"))) tela.innerHTML = `<p class="carregando">Carregando…</p>`;
@@ -195,14 +195,15 @@ async function baixarRota() {
     const r = await comPrazo(sb.from("entregas").select("*, clientes(*), empresas(sigla,nome), entrega_itens(n_item,codigo,descricao,unidade,quantidade,peso_kg)").in("carga_id", cargas.map(c => c.id)).order("ordem"), 15000);
     if (r.error) throw r.error; entregas = r.data || [];
   }
-  const pacote = { em: new Date().toISOString(), cargas: cargas || [], entregas };
+  const situ = CONFIG.etapas && cargas?.length ? await rpcDados("carga_situacao", { p_ids: cargas.map(c => c.id) }) : null;
+  const pacote = { em: new Date().toISOString(), cargas: cargas || [], entregas, situ };
   try { localStorage.setItem(ROTA_CACHE(), JSON.stringify(pacote)); } catch { /* sem espaço: segue só com a memória */ }
   return pacote;
 }
 function aplicarFila(entregas) {
   const porId = new Map(entregas.map(e => [e.id, e]));
   for (const it of lerFila()) {
-    if (it.tipo === "saida" || it.por) continue;
+    if (it.tipo === "saida" || it.tipo === "chegada" || it.por) continue;
     if (it.tipo === "ordem") { for (const u of it.ups) if (porId.has(u.id)) porId.get(u.id).ordem = u.ordem; continue; }
     for (const id of it.ids) { const e = porId.get(id); if (!e) continue;
       Object.assign(e, { status: it.status, marcado_em: it.em, motivo_id: it.motivo_id, observacao: it.observacao, devolucao: it.dev?.[id] ?? null, peso_devolvido_kg: it.dev?.[id] ? somaDev(it.dev[id]) : null, _naFila: true }); }
@@ -241,8 +242,10 @@ async function telaRota() {
   const paradas = agruparParadas(ents);
   const feitas = paradas.filter(p => ["entregue", "nao_entregue", "parcial", "com_vendedor"].includes(p.status)).length;
   const voltar = paradas.filter(p => p.status === "retornar").length;
-  const pendFila = fila.filter(f => f.tipo !== "ordem" && f.tipo !== "saida").length;
+  const pendFila = fila.filter(f => !["ordem", "saida", "chegada"].includes(f.tipo)).length;
   const saida = sel.saiu_em || fila.find(f => f.tipo === "saida" && f.carga === sel.id)?.em || null;
+  const etapa = CONFIG.etapas ? pacote.situ?.[sel.id] || { travas: [] } : null, travas = etapa?.travas || [];
+  const chegou = etapa && (sel.chegou_em || fila.find(f => f.tipo === "chegada" && f.carga === sel.id)?.em), fechada = etapa && sel.fechada_em;
   tela.innerHTML = `
     <div class="fila"><h1 style="flex:3">Rota de ${dataBR(sel.data)}</h1>
       ${cargas.length > 1 ? `<select id="sel-carga" aria-label="Escolher carga" style="flex:1">${cargas.map(c => `<option value="${c.id}" ${c.id === sel.id ? "selected" : ""}>${dataBR(c.data)} ${esc(c.placa || "")}</option>`).join("")}</select>` : ""}</div>
@@ -250,9 +253,10 @@ async function telaRota() {
     <p class="pequeno">${offline ? "Sem internet: usando a lista guardada no celular" : "Lista atualizada"} (baixada em ${horaBR(pacote.em)}). As marcações são enviadas sozinhas quando o celular pega sinal ou Wi-Fi.</p>
     <div class="barra"><i style="width:${paradas.length ? feitas / paradas.length * 100 : 0}%;background:var(--ok)"></i></div>
     ${saida ? `<p class="pequeno">Saiu da empresa às <b>${horaBR(saida)}</b>. Ainda pode mudar a ordem, mas a mudança fica registrada para a logística.</p>`
-      : `<div class="cartao"><p class="pequeno" style="margin-top:0">Acerte a ordem das paradas <b>antes de carregar</b> (a primeira entrega entra por último no caminhão). Use as setas ou escolha a posição. Quando sair, toque abaixo.</p><button class="bt" id="r-saiu">Saí da empresa</button></div>`}
-    <div id="paradas">${paradas.map((p, i) => cartaoParada(p, i, paradas.length)).join("")}</div>`;
-  const mapa = CONFIG.mapa && saida && carregarMapa().then(m => { if (aba === "rota" && telaRota.sel === sel.id && $("#paradas") && !$("#gps-cartao")) m.motorista({ carga: sel.id, saida, rota: sel.regiao || "" }); }).catch(e => console.warn(e));
+      : `<div class="cartao"><p class="pequeno" style="margin-top:0">Acerte a ordem das paradas <b>antes de carregar</b> (a primeira entrega entra por último no caminhão). Use as setas ou escolha a posição. Quando sair, toque abaixo.</p>${travas.length ? `<p class="erro"><b>Ainda não pode sair:</b></p><ul class="travas">${travas.map(t => `<li>${esc(t.texto)}</li>`).join("")}</ul><p class="pequeno">Resolva, ou peça para a logística liberar.</p><div class="fila">${travas.some(t => t.chave === "conferencia") ? `<button class="bt" id="r-conf">Conferir a carga</button>` : ""}<button class="bt sec" id="r-atu">Ver se já liberou</button></div>` : `${etapa?.liberacao ? `<p class="pequeno">Liberada por <b>${esc(etapa.liberacao.nome)}</b>: ${esc(etapa.liberacao.motivo)}.</p>` : ""}<button class="bt" id="r-saiu">Saí da empresa</button>`}</div>`}
+    ${etapa && saida ? fechada ? `<p><b>Viagem fechada</b> em ${horaBR(sel.fechada_em)}.</p>` : chegou ? `<p><b>Você chegou na empresa às ${horaBR(chegou)}.</b> ${paradas.length - feitas ? "Marque as paradas que faltam. " : ""}Entregue o que voltou para conferência.</p>` : `<div class="cartao">${feitas === paradas.length ? `<p style="margin-top:0"><b>Todas as paradas resolvidas.</b></p>` : ""}<button class="bt ${feitas === paradas.length ? "" : "sec"}" id="r-chegou">Cheguei na empresa</button></div>` : ""}
+    <div id="paradas">${paradas.map((p, i) => cartaoParada(p, i, paradas.length, fechada)).join("")}</div>`;
+  const mapa = CONFIG.mapa && saida && !chegou && !fechada && carregarMapa().then(m => { if (aba === "rota" && telaRota.sel === sel.id && $("#paradas") && !$("#gps-cartao")) m.motorista({ carga: sel.id, saida, rota: sel.regiao || "" }); }).catch(e => console.warn(e));
   const de = telaRota.marcou; telaRota.marcou = null;
   if (de || (primeira && saida && feitas + voltar)) { // marcou uma parada, ou reabriu o app no meio da rota: para na próxima entrega
     const ir = () => irParaProxima(paradas, de); ir();
@@ -260,8 +264,16 @@ async function telaRota() {
   }
   $("#sel-carga")?.addEventListener("change", e => { telaRota.sel = Number(e.target.value); desenhar(); });
   $("#r-saiu")?.addEventListener("click", async () => { if (!confirm("Confirmar que saiu da empresa agora? Depois disso a ordem ainda pode mudar, mas fica registrada.")) return;
-    const f = lerFila().filter(x => !(x.tipo === "saida" && x.carga === sel.id)); f.push({ tipo: "saida", carga: sel.id, em: new Date().toISOString() }); gravarFila(f);
-    await enviarFila(true); toast("Saída registrada. Boa viagem!"); desenhar(); });
+    const em = new Date().toISOString(), f = lerFila().filter(x => !(x.tipo === "saida" && x.carga === sel.id)); f.push({ tipo: "saida", carga: sel.id, em, ...(etapa && !navigator.onLine ? { sem_sinal: true } : {}) }); gravarFila(f); recusada = null;
+    await enviarFila(true);
+    if (etapa) gravarFila(lerFila().map(x => x.tipo === "saida" && x.em === em ? { ...x, sem_sinal: true } : x)); // não chegou ao banco: o caminhão sai, e a pendência que houver fica à vista da gestão
+    if (recusada?.em !== em) toast("Saída registrada. Boa viagem!"); desenhar(); });
+  $("#r-atu")?.addEventListener("click", desenhar);
+  $("#r-conf")?.addEventListener("click", () => { CG.aberta = sel.id; aba = "carregar"; montarAbas(); desenhar(); });
+  $("#r-chegou")?.addEventListener("click", async () => { if (!confirm(feitas < paradas.length ? `Ainda há ${plural(paradas.length - feitas, "parada sem marcar", "paradas sem marcar")}. Confirmar que chegou na empresa?` : "Confirmar que chegou na empresa?")) return;
+    const f = lerFila(); f.push({ tipo: "chegada", carga: sel.id, em: new Date().toISOString() }); gravarFila(f);
+    if (CONFIG.mapa) carregarMapa().then(m => m.encerrar(sel.id)).catch(e => console.warn(e));
+    await enviarFila(true); toast("Chegada registrada."); desenhar(); });
   tela.querySelectorAll("[data-pos]").forEach(s => s.addEventListener("change", () => acaoParada("pos", paradas[Number(s.dataset.pos)], paradas, Number(s.dataset.pos), Number(s.value))));
   tela.querySelectorAll("[data-acao]").forEach(b => b.addEventListener("click", () => acaoParada(b.dataset.acao, paradas[Number(b.dataset.i)], paradas, Number(b.dataset.i))));
 }
@@ -290,7 +302,7 @@ function agruparParadas(ents) {
   return ps;
 }
 function enderecoTexto(c) { return [c.endereco, c.bairro, c.cidade && `${c.cidade}/${c.uf || ""}`].filter(Boolean).join(" · "); }
-function cartaoParada(p, i, n) {
+function cartaoParada(p, i, n, fechada) {
   const c = p.cliente, naFila = p.entregas.some(e => e._naFila);
   const mapa = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent([c.endereco, c.bairro, c.cidade, c.uf].filter(Boolean).join(", "));
   const doVend = p.entregas.filter(e => e.retirada_em), minhas = p.entregas.filter(e => !e.retirada_em); // o que o vendedor levou sai da mão do motorista
@@ -301,13 +313,13 @@ function cartaoParada(p, i, n) {
       <div class="end">${esc(enderecoTexto(c))} · <a href="${mapa}" target="_blank" rel="noopener">mapa</a></div></div>
       <div class="ordem"><button data-acao="sobe" data-i="${i}" aria-label="Subir" ${i === 0 ? "disabled" : ""}>↑</button> <button data-acao="desce" data-i="${i}" aria-label="Descer" ${i === n - 1 ? "disabled" : ""}>↓</button>
         ${n > 2 ? `<select data-pos="${i}" aria-label="Levar para a posição" title="Levar para a posição" style="width:auto;padding:.2em;margin-top:.3em">${Array.from({ length: n }, (_, k) => `<option value="${k}" ${k === i ? "selected" : ""}>${k === i ? "posição " : "ir p/ "}${k + 1}</option>`).join("")}</select>` : ""}</div></div>
-    <div class="notas">${p.entregas.map(e => `${e.empresas?.sigla ? esc(e.empresas.sigla) + " " : ""}${esc(docEnt(e))}`).join(", ")} · ${brl(p.valor)}</div>
+    <div class="notas">${p.entregas.map(e => `${e.empresas?.sigla ? esc(e.empresas.sigla) + " " : ""}${esc(docEnt(e))}${e.reentrega_de ? " (nova tentativa)" : ""}`).join(", ")} · ${brl(p.valor)}</div>
     ${p.status === "pendente" && minhas.some(e => !e.nota_k2) ? `<p class="pequeno alerta"><b>Ainda sem nota.</b> Confira com a logística antes de sair.</p>` : ""}
     ${p.status !== "pendente" ? `<p><span class="selo ${p.status}">${NOME_STATUS[p.status]}</span> ${horaBR(p.status === "com_vendedor" ? doVend[0]?.retirada_em : e0.marcado_em)}${mot ? " · " + esc(mot) : ""}${e0.observacao ? " · " + esc(e0.observacao) : ""}</p>` : ""}
     ${doVend.length ? `<p><b>${esc(doVend[0].retirada_nome || "O vendedor")}</b> retirou ${minhas.length ? esc(doVend.map(docEnt).join(", ")) : "a mercadoria"} em ${horaBR(doVend[0].retirada_em)}.${doVend.every(e => e.status === "entregue") ? " Já entregou ao cliente." : ""}${doVend[0].devolucao_com ? ` O cliente recusou. ${doVend[0].devolucao_com === "motorista" ? "<b>A mercadoria voltou para você: leve para a empresa.</b>" : esc(devolucaoCom(doVend[0])) + "."}` : ""}${minhas.length ? "" : " Você não precisa passar aqui."}</p>` : ""}
     ${p.entregas.filter(e => e.devolucao?.length).map(e => `<p class="pequeno"><b>${esc(docEnt(e))}</b> · ${esc(textoDevolucao(e, true))}</p>`).join("")}
     ${naFila ? `<p class="pequeno">Guardado no celular: vai ser enviado quando tiver sinal.</p>` : ""}
-    ${!minhas.length ? "" : `${p.status !== "pendente" ? `<p class="pequeno">Para corrigir, toque na opção certa.</p>` : ""}
+    ${!minhas.length || fechada ? "" : `${p.status !== "pendente" ? `<p class="pequeno">Para corrigir, toque na opção certa.</p>` : ""}
     <div class="fila" style="margin-top:10px">
       <button class="bt ok" data-acao="entregue" data-i="${i}">Entregue</button>
       <button class="bt ret" data-acao="retornar" data-i="${i}">Retornar</button>
@@ -411,6 +423,8 @@ function reduzirFoto(file) {
   });
 }
 function dataUrlParaBlob(d) { const [cab, b64] = d.split(","); const bin = atob(b64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new Blob([u], { type: cab.match(/:(.*?);/)[1] }); }
+// Recusa das regras das etapas: sai da fila com o motivo na tela, em vez de segurar as marcações seguintes
+function recusaEtapa(error) { if (!CONFIG.etapas || !["P0001", "42501"].includes(error.code)) return error; const e = new Error(error.message); e.recusada = true; e.aviso = error.message + "."; return e; }
 async function gravarParada(item) {
   if (item.por) { // registros do vendedor: só pelas funções do banco, que conferem se o cliente é dele
     let foto = null;
@@ -423,6 +437,10 @@ async function gravarParada(item) {
     const { error } = await comPrazo(sb.rpc(item.tipo, { p_ids: item.ids, ...extra }), 15000);
     if (error && ["P0001", "42501"].includes(error.code)) { const e = new Error(error.message); e.recusada = true; e.aviso = "Não foi gravado: " + error.message + "."; throw e; }
     if (error) throw error; return;
+  }
+  if (CONFIG.etapas && (item.tipo === "saida" || item.tipo === "chegada")) {
+    const { error } = await comPrazo(item.tipo === "saida" ? sb.rpc("carga_sair", { p_carga: item.carga, p_em: item.em, p_sem_sinal: !!item.sem_sinal }) : sb.rpc("carga_chegar", { p_carga: item.carga, p_em: item.em }), 15000);
+    if (error) throw recusaEtapa(error); return;
   }
   if (item.tipo === "saida") {
     const { error } = await comPrazo(sb.from("cargas").update({ saiu_em: item.em, saiu_por: eu.id }).eq("id", item.carga).is("saiu_em", null), 15000);
@@ -444,10 +462,10 @@ async function gravarParada(item) {
   if (item.dev) { // devolução é por nota: um update por nota
     for (const id of item.ids) { const l = item.dev[id] || null;
       const { data, error } = await comPrazo(sb.from("entregas").update({ ...dados, devolucao: l, peso_devolvido_kg: l ? somaDev(l) : null }).eq("id", id).select("id"), 15000);
-      if (error) throw error; gravadas.push(...(data || [])); }
+      if (error) throw recusaEtapa(error); gravadas.push(...(data || [])); }
   } else {
     const { data, error } = await comPrazo(sb.from("entregas").update({ ...dados, devolucao: null, peso_devolvido_kg: null }).in("id", item.ids).select("id"), 15000);
-    if (error) throw error; gravadas = data || [];
+    if (error) throw recusaEtapa(error); gravadas = data || [];
   }
   if (gravadas.length < item.ids.length) { const e = new Error("carga de outro motorista"); e.recusada = true; throw e; }
 }
@@ -780,6 +798,7 @@ async function telaRomaneio() {
   const carga = cargas.find(c => c.id === st.carga) || futuras[futuras.length - 1] || cargas[0]; st.carga = carga.id;
   const [{ data: ents }, varS, { data: evs }] = await Promise.all([sb.from("entregas").select("*, clientes(*), empresas(codigo,nome,sigla), entrega_itens(*)").eq("carga_id", carga.id).order("ordem"), mapaVariavel(),
     sb.from("carga_eventos").select("tipo,em,pessoa_id").eq("carga_id", carga.id).order("em")]);
+  const situ = CONFIG.etapas ? (await rpcDados("carga_situacao", { p_ids: [carga.id] }))[carga.id] : null;
   const mudOrdem = (evs || []).filter(x => x.tipo === "ordem");
   const l = ents || [];
   const paradas = agruparParadas(l);
@@ -809,6 +828,7 @@ async function telaRomaneio() {
     ${carga.saiu_em ? `<p class="pequeno sem-impr">Saiu da empresa às <b>${new Date(carga.saiu_em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</b>.${mudOrdem.length ? ` <span class="alerta">Ordem das paradas mudada depois da saída: ${mudOrdem.map(x => `${new Date(x.em).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })} (${esc(nomeP(x.pessoa_id))})`).join(", ")}.</span>` : ""}</p>` : `<p class="pequeno sem-impr">Ainda não saiu da empresa: o motorista pode acertar a ordem no celular antes de carregar.</p>`}
     <div class="sem-impr">${barraOcupacao(soma(l, "peso_calc_kg"), Number((veiculos || []).find(v => v.placa === carga.placa)?.capacidade_kg) || null)}</div>
     ${l.some(e => e.itens_sem_peso) ? `<p class="pequeno alerta sem-impr">${l.reduce((t, e) => t + (e.itens_sem_peso || 0), 0)} item(ns) sem peso nesta carga: o peso real é maior. Cadastre em <b>Veículos e pesos</b>.</p>` : ""}
+    ${cartaoSaida(situ, carga.saiu_em)}
     ${avisosRomaneio(l, carga)}
     <div class="scroll"><table><thead><tr><th>Empresa</th><th class="v">Paradas</th><th class="v">Notas</th><th class="v">Volumes</th><th class="v">Peso (kg)</th><th class="v">Valor</th></tr></thead><tbody>
     ${emps.map(([id, em]) => { const le = l.filter(e => e.empresa_id === id); return `<tr><td>${esc(em?.nome)}</td><td class="v">${new Set(le.map(e => e.cliente_id)).size}</td><td class="v">${le.length}</td><td class="v">${vol(le)}</td><td class="v">${num(soma(le, "peso_calc_kg"), 0)}</td><td class="v">${brl(soma(le, "valor"))}</td></tr>`; }).join("")}
@@ -826,6 +846,7 @@ async function telaRomaneio() {
     <p class="pequeno">Gerado em ${new Date().toLocaleString("pt-BR")}. Clientes comuns às duas empresas aparecem numa parada só, com as notas de cada empresa separadas.</p>
     <p class="sem-impr"><button class="link" id="r-desf">Desfazer esta carga (as notas voltam para Montar carga)</button></p>`;
   $("#r-carga").addEventListener("change", e => { st.carga = Number(e.target.value); desenhar(); });
+  ligarSaida(carga.id, situ);
   $("#r-sep").addEventListener("click", () => telaSeparacao(carga.data));
   tela.querySelectorAll("[data-mover]").forEach(b => b.addEventListener("click", async () => {
     const i = Number(b.dataset.mover), j = i + Number(b.dataset.dir); if (j < 0 || j >= paradas.length) return;
@@ -844,6 +865,7 @@ async function telaRomaneio() {
   $("#r-vei").addEventListener("change", e => { if (e.target.value === "+") { const n = $("#r-vei-nova"); n.hidden = false; n.focus(); return; } if ((veiculos || []).find(v => v.placa === e.target.value)?.em_manutencao) toast("Atenção: " + e.target.value + " está marcado como em manutenção."); salvarVeiculo(e.target.value); });
   $("#r-vei-nova").addEventListener("change", e => salvarVeiculo(e.target.value));
   $("#r-desf").addEventListener("click", async () => {
+    if (CONFIG.etapas && carga.saiu_em) { toast("Esta carga já saiu da empresa. Resolva em Volta."); return; }
     if (l.some(e => e.status !== "pendente" || e.retirada_em)) { toast("O motorista ou o vendedor já marcou entregas nesta carga; não dá para desfazer."); return; }
     const { error } = await sb.from("cargas").delete().eq("id", carga.id); if (error) { toast("Erro: " + error.message); return; }
     st.carga = null; toast("Carga desfeita. As notas voltaram para Montar carga."); desenhar(); });
@@ -1006,7 +1028,8 @@ async function casarXml(notas, ja) {
   const cols = "id,empresa_id,carga_id,cliente_id,nota_k2,status,pedido_k2,velis_pedido_id,pedido_em,placa_nota,clientes(cnpj),entrega_itens(codigo,quantidade)";
   const junta = ({ data, error }) => { if (error) throw error; (data || []).forEach(e => cand.set(e.id, e)); };
   for (let j = 0; j < livres.length; j += 100) { const l = livres.slice(j, j + 100);
-    junta(await sb.from("entregas").select(cols).is("chave_nfe", null).in("nota_k2", [...new Set(l.flatMap(n => [n.nNF, semZero(n.nNF)]))]));
+    const porNota = sb.from("entregas").select(cols).is("chave_nfe", null).in("nota_k2", [...new Set(l.flatMap(n => [n.nNF, semZero(n.nNF)]))]);
+    junta(await (CONFIG.etapas ? porNota.is("reentrega_de", null) : porNota)); // o XML é da primeira tentativa
     const { data: cl, error } = await sb.from("clientes").select("id").in("cnpj", [...new Set(l.map(n => n.destDoc))]); if (error) throw error;
     if (cl?.length) junta(await sb.from("entregas").select(cols).is("chave_nfe", null).eq("empresa_id", 1).is("nota_k2", null).neq("status", "retirado").gte("pedido_em", addDias(hoje(), -30)).in("cliente_id", cl.map(c => c.id)).order("pedido_em")); }
   const usada = new Set(), pega = (n, e) => { casa.set(n.chave, e); usada.add(e.id); };
@@ -1050,6 +1073,108 @@ async function importarNotas(notas, ja, casa = new Map()) {
   return { novas, completadas, casadas, semVendedor: [...semVendedor] };
 }
 
+// ---------- Etapas da carga: conferência ao carregar, trava na saída e volta (só com CONFIG.etapas) ----------
+// Os registros são feitos pelas funções do banco (20261231_carga_saida_volta.sql), que conferem papel e situação.
+const eGestao = () => ["gestor", "logistica"].includes(eu.papel);
+const qtdCurta = q => num(q, Number(q) % 1 ? 3 : 0).replace(/(,\d*?)0+$/, "$1").replace(/,$/, "");
+async function rpcDados(fn, args) { const { data, error } = await comPrazo(sb.rpc(fn, args), 15000); if (error) throw error; return data; }
+const nomeCarga = c => `${dataBR(c.data)} · ${esc(c.regiao || "carga " + c.id)} · ${esc(c.placa || "sem veículo")}${c.motorista ? " · " + esc(c.motorista) : ""}`;
+
+// Situação da saída, para a gestão ver e liberar (Romaneio e Conferir carga)
+function cartaoSaida(s, saiu) {
+  if (!s) return "";
+  const conf = s.conferida_em ? `Conferida por <b>${esc(s.conferida_nome || "—")}</b> em ${horaBR(s.conferida_em)}.` : "Ainda não conferida.";
+  const lib = s.liberacao ? `<p class="pequeno">Saída liberada por <b>${esc(s.liberacao.nome)}</b> em ${horaBR(s.liberacao.em)}. Motivo: ${esc(s.liberacao.motivo)}.</p>` : "";
+  if (saiu) return `<div class="cartao sem-impr"><p style="margin:0">${conf}${s.chegou_em ? ` Voltou à empresa em ${horaBR(s.chegou_em)}.` : ""}${s.fechada_em ? ` Viagem fechada em ${horaBR(s.fechada_em)}.` : ""}</p>${lib}${s.saiu_com?.length ? `<p class="alerta"><b>Saiu sem sinal e com pendência:</b></p><ul class="travas">${s.saiu_com.map(t => `<li>${esc(t.texto)}</li>`).join("")}</ul>` : ""}</div>`;
+  return `<div class="cartao sem-impr"><h3 style="margin-top:0">${s.travas.length ? "Saída travada" : "Pronta para sair"}</h3><p>${conf}</p>
+    ${s.travas.length ? `<ul class="travas">${s.travas.map(t => `<li>${esc(t.texto)}</li>`).join("")}</ul>${eGestao() ? `<form id="sd-f"><label for="sd-m">Liberar mesmo assim: escreva o motivo</label><input id="sd-m" minlength="3" maxlength="300" required autocomplete="off"><p class="pequeno">Fica registrado seu nome, a hora e o motivo. Se aparecer outra pendência, a saída trava de novo.</p><button class="bt sec">Liberar a saída</button></form>` : ""}` : ""}${lib}</div>`;
+}
+function ligarSaida(carga, s) {
+  $("#sd-f")?.addEventListener("submit", async e => { e.preventDefault(); const b = e.target.querySelector("button"); b.disabled = true;
+    const er = await chamarPz("carga_liberar", { p_carga: carga, p_motivo: $("#sd-m").value, p_chaves: s.travas.map(t => t.chave) });
+    if (er) { erroPz(er); b.disabled = false; return; } toast("Saída liberada."); desenhar(); });
+}
+
+const CG = { aberta: null, c: null, falta: null, extra: null };
+async function telaCarregar() {
+  if (CG.aberta) { try { CG.c = await rpcDados("carregar_carga", { p_carga: CG.aberta }); if (aba === "carregar") await pintarCarregar(true); return; } catch (e) { if (e.code !== "P0001" && e.code !== "42501") throw e; CG.aberta = null; } }
+  const l = await rpcDados("carregar_lista"); if (aba !== "carregar") return;
+  tela.innerHTML = `<h1>Conferir carga</h1><p class="sub">Conte cada produto enquanto a mercadoria sobe no caminhão. Sem a conferência, a saída fica travada.</p>
+    ${l.map(c => `<button class="cartao ent" data-cg="${c.id}"><b>${nomeCarga(c)}</b><div class="barra"><i style="width:${c.total ? c.feitos / c.total * 100 : 0}%;background:var(--ok)"></i></div>
+      <span class="pequeno">${c.conferida_em ? `Conferida por ${esc(c.conferida_nome || "—")} em ${horaBR(c.conferida_em)}` : `${c.feitos} de ${plural(c.total, "produto conferido", "produtos conferidos")}`}${c.faltas ? ` · <b class="erro">${plural(c.faltas, "diferença", "diferenças")}</b>` : ""}</span></button>`).join("") || `<p class="vazio">Nenhuma carga para conferir. Ela aparece aqui quando a logística monta, e some quando o motorista sai.</p>`}`;
+  tela.querySelectorAll("[data-cg]").forEach(b => b.addEventListener("click", () => { CG.aberta = Number(b.dataset.cg); CG.falta = CG.extra = null; desenhar(); scrollTo(0, 0); }));
+}
+async function pintarCarregar(ler) {
+  const c = CG.c, itens = c.itens, feitos = itens.filter(i => i.subiu != null).length, dif = itens.filter(i => i.subiu != null && !i.bate).length + c.extras.length;
+  if (ler) CG.sit = eGestao() ? (await rpcDados("carga_situacao", { p_ids: [c.id] }))[c.id] : null;
+  const linha = (i, x) => { const difere = i.subiu != null && !i.bate, passo = i.un === "KG" ? "0.001" : "1", nota = i.k.startsWith("nota|"), cli = i.clientes || [];
+    const txt = !difere ? "" : c.cega ? `Você contou ${qtdCurta(i.subiu)}. Não bate com os pedidos: conte de novo` : nota ? "Não subiu" : i.subiu < i.qtd ? `Subiu ${qtdCurta(i.subiu)}, faltou ${qtdCurta(i.qtd - i.subiu)}` : `Subiu ${qtdCurta(i.subiu)}, sobrou ${qtdCurta(i.subiu - i.qtd)}`;
+    return `<div class="cg-it ${i.subiu == null ? "" : difere ? "dif" : "ok"}"><div class="cg-nome">${nota || c.cega ? "" : `<b class="cg-q">${qtdCurta(i.qtd)} ${esc(i.un || "")}</b> `}${esc(i.descricao || i.codigo)} <span class="pequeno">${esc(i.codigo || "")}</span>
+        ${txt ? `<div class="erro"><b>${txt}</b></div>` : ""}<details class="pequeno"><summary>${cli.length === 1 ? esc(cli[0].nome) : plural(cli.length, "pedido", "pedidos")}</summary>${cli.map(k => `<div>${k.qtd != null && !nota ? `<b>${qtdCurta(k.qtd)} ${esc(i.un || "")}</b>${k.comp ? ` (${esc(k.comp)})` : ""} · ` : ""}${esc(k.nome)}</div>`).join("")}</details></div>
+      ${c.saiu_em ? "" : i.subiu != null ? `<span class="cg-ok" role="img" aria-label="${difere ? "com diferença" : "conferido"}">${difere ? "!" : "✓"}</span><button class="link" data-des="${x}">${difere ? "contar de novo" : "desfazer"}</button>` : c.cega && !nota ? `<form class="cg-c" data-ff="${x}"><input type="number" inputmode="decimal" min="0" step="${passo}" required aria-label="Quanto você contou de ${esc(i.descricao || i.codigo)}"><span>${esc(i.un || "")}</span><button class="bt mini">OK</button></form>` : `<button class="bt ok mini" data-ok="${x}">Certo</button><button class="bt sec mini" data-fa="${x}">Não bate</button>`}
+      ${CG.falta === i.k ? `<form class="cg-f" data-ff="${x}">${nota ? `<input id="cg-q" type="hidden" value="0"><p>Confirma que a mercadoria desta nota não subiu?</p>` : `<label for="cg-q">Quanto subiu de verdade? <span class="pequeno">(0 se não subiu nada)</span></label><input id="cg-q" type="number" inputmode="decimal" min="0" step="${passo}" required>`}<button class="bt mini">Registrar a diferença</button></form>` : ""}</div>`; };
+  const siglas = [...new Set(itens.map(i => i.sigla || ""))];
+  tela.innerHTML = `<p><button class="link" id="cg-volta">← Todas as cargas</button></p><h1>Conferir carga</h1><p class="sub">${nomeCarga(c)}. ${c.cega ? "Conte cada produto e digite a quantidade." : "Conte o total de cada produto, somando todos os pedidos da carga."}</p>
+    ${siglas.map(g => `<section class="cartao">${siglas.length > 1 ? `<h2 style="margin-top:0">${esc(g)}</h2>` : ""}${itens.map((i, x) => (i.sigla || "") === g ? linha(i, x) : "").join("")}</section>`).join("") || `<p class="vazio">Esta carga não tem mercadoria para conferir.</p>`}
+    ${c.extras.length ? `<section class="cartao"><h2 style="margin-top:0">Fora dos pedidos</h2>${c.extras.map(x => `<div class="cg-it dif"><div class="cg-nome erro"><b>${qtdCurta(x.qtd)} ${esc(x.un)} ${esc(x.descricao)}</b></div>${c.saiu_em ? "" : `<button class="link" data-tira="${x.id}">já tirei do caminhão</button>`}</div>`).join("")}</section>` : ""}
+    ${c.saiu_em || !itens.length ? "" : CG.extra ? `<form class="cartao" id="cx-f"><label for="cx-d">Produto que não está em nenhum pedido da carga</label><input id="cx-d" minlength="2" maxlength="120" required autocomplete="off"><div class="fila"><div><label for="cx-q">Quantidade</label><input id="cx-q" type="number" inputmode="decimal" min="0.001" step="0.001" required></div><div><label for="cx-u">Unidade</label><select id="cx-u"><option>CX</option><option>KG</option><option>UN</option><option>PCT</option><option>FD</option></select></div></div><button class="bt" style="margin-top:10px">Registrar</button></form>` : `<p><button class="bt sec" id="cx-abre">Tem produto que não está na lista</button></p>`}
+    ${c.saiu_em ? `<p>Esta carga já saiu da empresa às ${horaBR(c.saiu_em)}.</p>` : itens.length ? `<div class="cg-pe"><p style="margin:0"><b>${feitos} de ${itens.length}</b> produtos conferidos${dif ? ` · <b class="erro">${plural(dif, "diferença", "diferenças")}</b>` : ""}</p>
+      ${c.conferida_em ? `<p style="margin:0">Conferida por <b>${esc(c.conferida_nome || "—")}</b> em ${horaBR(c.conferida_em)}.${dif ? " A saída espera a logística liberar a diferença." : ""}</p>` : `<button class="bt" id="cg-fim" ${feitos < itens.length ? "disabled" : ""}>Concluir conferência</button>`}</div>` : ""}
+    ${CG.sit ? cartaoSaida(CG.sit, c.saiu_em) : ""}`;
+  ligarSaida(c.id, CG.sit);
+  const grava = async (i, subiu, b) => { b.disabled = true; const er = await chamarPz("carregar_conferir", { p_carga: c.id, p_itens: [{ k: i.k, qtd: i.qtd, subiu }] });
+    if (er) { erroPz(er); if (er.code) { CG.falta = null; return desenhar(); } b.disabled = false; return; }
+    CG.falta = null; if (c.cega) return telaCarregar().catch(e => console.warn(e)); // só o banco sabe se bateu
+    i.subiu = subiu; i.bate = subiu === i.qtd; c.conferida_em = null; pintarCarregar(!!CG.sit).catch(e => console.warn(e)); };
+  const extra = async (b, fn, args) => { b.disabled = true; const er = await chamarPz(fn, args); if (er) { erroPz(er); b.disabled = false; return; } CG.extra = false; telaCarregar().catch(e => console.warn(e)); };
+  $("#cg-volta").addEventListener("click", () => { CG.aberta = null; desenhar(); });
+  tela.querySelectorAll("[data-ok]").forEach(b => b.addEventListener("click", () => { const i = itens[b.dataset.ok]; grava(i, i.qtd ?? 1, b); }));
+  tela.querySelectorAll("[data-des]").forEach(b => b.addEventListener("click", () => grava(itens[b.dataset.des], null, b)));
+  tela.querySelectorAll("[data-fa]").forEach(b => b.addEventListener("click", () => { CG.falta = itens[b.dataset.fa].k; pintarCarregar(); $("#cg-q")?.focus(); }));
+  tela.querySelectorAll("[data-ff]").forEach(f => f.addEventListener("submit", e => { e.preventDefault(); grava(itens[f.dataset.ff], Number(f.querySelector("input").value), f.querySelector("button")); }));
+  tela.querySelectorAll("[data-tira]").forEach(b => b.addEventListener("click", () => extra(b, "carregar_extra_tirar", { p_id: Number(b.dataset.tira) })));
+  $("#cx-abre")?.addEventListener("click", () => { CG.extra = true; pintarCarregar(); $("#cx-d")?.focus(); });
+  $("#cx-f")?.addEventListener("submit", e => { e.preventDefault(); extra(e.target.querySelector("button"), "carregar_extra", { p_carga: c.id, p_descricao: $("#cx-d").value, p_qtd: Number($("#cx-q").value), p_unidade: $("#cx-u").value }); });
+  $("#cg-fim")?.addEventListener("click", async e => { e.target.disabled = true; const er = await chamarPz("carregar_concluir", { p_carga: c.id });
+    if (er) erroPz(er); else toast(dif ? "Conferência concluída com diferença. A logística precisa liberar a saída." : "Carga conferida.", dif ? 6000 : 3500); desenhar(); });
+}
+
+// Volta: o que retornou no caminhão, o destino de cada nota e o fechamento da viagem
+const NOME_DESTINO = { reentregar: "Entregar de novo", devolver: "Devolver", cancelar: "Cancelar" };
+async function telaVolta() {
+  const r = await rpcDados("volta_lista"); if (aba !== "volta") return;
+  const g = eGestao(), hj = hoje();
+  const itensTxt = l => (l || []).filter(i => i.qtd > 0).map(i => `${qtdCurta(i.qtd)} ${esc(i.un || "")} ${esc(i.descricao || i.codigo)}`).join("; ");
+  const nota = n => { const cab = `<h3>${esc(n.cliente)}</h3><p class="notas">${n.sigla ? esc(n.sigla) + " " : ""}${esc(n.doc)} · ${esc(n.cidade || "")}</p>`;
+    if (["pendente", "retornar"].includes(n.status)) return `<section class="cartao parada ${n.status}">${cab}<p><b>O motorista não marcou esta parada.</b>${n.obs ? " " + esc(n.obs) : ""}</p>
+      ${g ? `<div class="fila"><button class="bt ok" data-marca="1" data-n="${n.id}">Foi entregue</button><button class="bt nao" data-marca="0" data-n="${n.id}">Não foi, voltou tudo</button></div>` : `<p class="pequeno">A logística decide se foi entregue ou se voltou.</p>`}</section>`;
+    const sit = `<p><span class="selo ${n.status}">${NOME_STATUS[n.status]}</span>${n.motivo ? " " + esc(n.motivo) : ""}${n.obs ? " · " + esc(n.obs) : ""}</p>`;
+    if (n.devolucao_com === "vendedor") return `<section class="cartao parada com_vendedor">${cab}${sit}<p>A mercadoria está com <b>${esc(n.vendedor || "o vendedor")}</b>. Aparece aqui para conferir quando for devolvida.</p></section>`;
+    if (!n.volta_em) return `<section class="cartao parada ${n.status}">${cab}${sit}<form data-conf="${n.id}">
+      ${n.itens.length ? `<fieldset class="devol"><legend>Quanto voltou de verdade?</legend>${n.itens.map(i => `<div class="dv-linha"><label for="vt-${n.id}-${i.n}">${esc(i.descricao || i.codigo)}<span class="pequeno">${i.esperada != null ? `o motorista informou ${qtdCurta(i.esperada)} ${esc(i.un || "")}` : `na nota: ${qtdCurta(i.nota)} ${esc(i.un || "")}`}</span></label>
+        <div class="dv-ent"><input id="vt-${n.id}-${i.n}" data-i="${i.n}" type="number" inputmode="decimal" min="0" max="${i.nota}" step="${/^KG$/i.test((i.un || "").trim()) ? "0.001" : "1"}" value="${i.esperada ?? ""}" required><span>${esc(i.un || "")}</span></div></div>`).join("")}</fieldset>` : `<p class="pequeno">Nota sem a lista de itens: confira pela nota impressa.</p>`}
+      <button class="bt">Conferi o que voltou</button></form></section>`;
+    const dif = (n.voltou || []).filter(v => { const i = n.itens.find(x => x.n === v.n); return i?.esperada != null && Number(i.esperada) !== Number(v.qtd); });
+    const volt = `<p>Voltou: ${itensTxt(n.voltou) || (n.voltou?.length ? "<b>nada</b>" : "a nota inteira")}. <span class="pequeno">Conferido por ${esc(n.volta_nome || "—")} em ${horaBR(n.volta_em)}.</span></p>${dif.length ? `<p class="erro"><b>Diferença:</b> ${dif.map(v => { const i = n.itens.find(x => x.n === v.n); return `${esc(v.descricao || v.codigo)}: motorista informou ${qtdCurta(i.esperada)}, voltou ${qtdCurta(v.qtd)} ${esc(v.un || "")}`; }).join("; ")}.</p>` : ""}`;
+    const nada = n.voltou?.length && !n.voltou.some(v => v.qtd > 0);
+    return `<section class="cartao parada ${n.destino ? "entregue" : n.status}">${cab}${sit}${volt}
+      ${n.destino ? `<p><b>Destino: ${NOME_DESTINO[n.destino]}.</b>${n.destino === "reentregar" ? " Já está em Montar carga." : ""}</p>` : g ? `<p style="margin-bottom:4px"><b>O que fazer com esta nota?</b></p><div class="fila">${nada ? "" : `<button class="bt" data-dest="reentregar" data-n="${n.id}">Entregar de novo</button>`}<button class="bt sec" data-dest="devolver" data-n="${n.id}">Devolver</button>${n.status === "nao_entregue" ? `<button class="bt sec" data-dest="cancelar" data-n="${n.id}">Cancelar a nota</button>` : ""}</div>` : `<p class="pequeno">Conferida. O destino é com a logística.</p>`}
+      ${g ? `<p class="pequeno" style="margin:6px 0 0"><button class="link" data-desf="${n.id}">${n.destino ? "mudar o destino" : "conferir de novo"}</button></p>` : ""}</section>`; };
+  tela.innerHTML = `<h1>Volta</h1><p class="sub">Confira o que voltou no caminhão${g ? ", decida o destino de cada nota e feche a viagem" : ""}.</p>
+    ${r.viagens.map(v => { const aberto = telaVolta.ab?.has(v.id) ?? (!!v.chegou_em || v.data < hj); return `<details class="cartao" data-v="${v.id}" ${aberto ? "open" : ""}><summary><b>${nomeCarga(v)}</b><div class="pequeno">${v.fechada_em ? "Viagem já fechada, com nota nova para decidir" : v.chegou_em ? "Chegou às " + horaBR(v.chegou_em) : v.saiu_em ? "Ainda na rua, saiu às " + horaBR(v.saiu_em) : "Sem registro de saída"} · ${v.entregues} de ${v.total} entregues${v.com_vendedor ? ` · ${v.com_vendedor} com o vendedor` : ""}${v.abertas ? ` · <b>${plural(v.abertas, "nota para decidir", "notas para decidir")}</b>` : ""}</div></summary>
+      ${v.notas.map(nota).join("") || `<p>Tudo entregue, nada voltou.</p>`}
+      ${g && !v.fechada_em ? `<button class="bt" data-fecha="${v.id}" ${v.abertas ? "disabled" : ""}>Fechar a viagem</button>${v.abertas ? `<p class="pequeno">Para fechar, falta decidir ${plural(v.abertas, "nota", "notas")}.</p>` : ""}` : ""}</details>`; }).join("") || `<p class="vazio">Nenhuma viagem para fechar.</p>`}
+    ${r.acertos?.length ? `<h2>Para acertar no K2 (${r.acertos.length})</h2><p class="pequeno">O app não mexe no K2: faça a devolução ou o cancelamento lá e marque aqui.</p>${r.acertos.map(a => `<div class="cartao"><b>${a.destino === "cancelar" ? "Cancelar" : "Devolver"}: ${esc(a.doc)}</b> · ${esc(a.cliente)}, ${esc(a.cidade || "")}<p class="pequeno">${itensTxt(a.voltou) || (a.voltou?.length ? "Nada voltou: a mercadoria faltou na conferência." : "Nota inteira")}</p><div class="fila"><button class="bt sec" data-ac="${a.id}">Já acertei no K2</button><button class="link" data-desf="${a.id}">mudar o destino</button></div></div>`).join("")}` : ""}`;
+  const faz = async (b, fn, args, msg) => { b.disabled = true; const er = await chamarPz(fn, args); if (er) { erroPz(er); if (!er.code) { b.disabled = false; return; } } else if (msg) toast(msg);
+    const y = scrollY; telaVolta.ab = new Set([...tela.querySelectorAll("details[data-v][open]")].map(d => Number(d.dataset.v))); await telaVolta().catch(e => { console.warn(e); b.disabled = false; }); scrollTo(0, y); };
+  tela.querySelectorAll("[data-marca]").forEach(b => b.addEventListener("click", () => faz(b, "volta_marcar", { p_entrega: Number(b.dataset.n), p_entregue: b.dataset.marca === "1" })));
+  tela.querySelectorAll("[data-conf]").forEach(f => f.addEventListener("submit", e => { e.preventDefault(); faz(f.querySelector("button"), "volta_conferir", { p_entrega: Number(f.dataset.conf), p_itens: [...f.querySelectorAll("[data-i]")].map(i => ({ n: Number(i.dataset.i), qtd: Number(i.value) })) }); }));
+  tela.querySelectorAll("[data-dest]").forEach(b => b.addEventListener("click", () => faz(b, "volta_decidir", { p_entrega: Number(b.dataset.n), p_destino: b.dataset.dest }, b.dataset.dest === "reentregar" ? "Voltou para Montar carga." : "Anotado em Para acertar no K2.")));
+  tela.querySelectorAll("[data-desf]").forEach(b => b.addEventListener("click", () => faz(b, "volta_desfazer", { p_entrega: Number(b.dataset.desf) })));
+  tela.querySelectorAll("[data-ac]").forEach(b => b.addEventListener("click", () => faz(b, "volta_acertar", { p_entrega: Number(b.dataset.ac) })));
+  tela.querySelectorAll("[data-fecha]").forEach(b => b.addEventListener("click", () => faz(b, "carga_fechar", { p_carga: Number(b.dataset.fecha) }, "Viagem fechada.")));
+}
+
 // ---------- Montar carga (gestores) ----------
 // Em que pé está cada pedido aberto (pesagem e observação), pelas regras do Pode faturar
 async function situacaoPedidos() { try { const { data } = await sb.rpc("faturar_lista"); return new Map((data?.pedidos || []).map(p => [Number(p.id), p])); } catch { return new Map(); } }
@@ -1062,10 +1187,11 @@ function seloSitu(e, situ) {
 async function telaMontar() {
   const st = telaMontar.f || (telaMontar.f = { de: "", ate: "", cidade: "", empresa: "", rota: "", marcadas: new Set(), viagem: proximoDiaUtil(hoje()) });
   await atualizarFila();
-  const [{ data }, { data: abertas }, { data: pess }, { data: rotasL }, coord, situ] = await Promise.all([
-    sb.from("entregas").select("id,empresa_id,nota_k2,pedido_k2,velis_pedido_id,pedido_em,aviso,valor,volumes,peso_calc_kg,itens_sem_peso,emissao,placa_nota,pendencia,saida_prevista,veiculo_previsto,cliente_id,clientes(nome,cidade,uf,bairro,cnpj),empresas(codigo,nome,sigla)").is("carga_id", null).eq("status", "pendente").order("emissao").limit(2000),
-    sb.from("cargas").select("id,data,placa,motorista_id,regiao,rota_id,entregas(id,cliente_id,nota_k2,pedido_k2,velis_pedido_id,status,peso_calc_kg,clientes(nome,cidade))").gte("data", addDias(hoje(), -3)).order("data").order("id"),
+  const [{ data }, { data: abertas0 }, { data: pess }, { data: rotasL }, coord, situ] = await Promise.all([
+    sb.from("entregas").select("id,empresa_id,nota_k2,pedido_k2,velis_pedido_id,pedido_em,aviso,valor,volumes,peso_calc_kg,itens_sem_peso,emissao,placa_nota,pendencia,saida_prevista,veiculo_previsto,cliente_id,clientes(nome,cidade,uf,bairro,cnpj),empresas(codigo,nome,sigla)" + (CONFIG.etapas ? ",reentrega_de" : "")).is("carga_id", null).eq("status", "pendente").order("emissao").limit(2000),
+    sb.from("cargas").select("id,data,placa,motorista_id,regiao,rota_id,saiu_em,entregas(id,cliente_id,nota_k2,pedido_k2,velis_pedido_id,status,peso_calc_kg,clientes(nome,cidade))").gte("data", addDias(hoje(), -3)).order("data").order("id"),
     sb.from("pessoas").select("id,nome"), sb.from("rotas").select("*").eq("ativo", true).order("nome"), mapaCoord(), situacaoPedidos()]);
+  const abertas = CONFIG.etapas ? (abertas0 || []).filter(c => !c.saiu_em) : abertas0; // a que já saiu não recebe mais nada
   const rota = (rotasL || []).find(r => String(r.id) === String(st.rota)) || null;
   const nomeP = id => pess?.find(x => x.id === id)?.nome || "";
   const { data: veics } = await sb.from("veiculos").select("placa,capacidade_kg");
@@ -1105,7 +1231,7 @@ async function telaMontar() {
     </div>${rota ? `<p class="pequeno">Rota <b>${esc(rota.nome)}</b>: ${rota.cidades.map(esc).join(" → ")}${(rota.ufs || []).length ? " + outras cidades de " + rota.ufs.map(esc).join(", ") : ""}. A lista já está na ordem da rota (cidades e bairros) e a carga nasce nela. Costuma sair: ${rota.dias_sugeridos.length ? rota.dias_sugeridos.map(d => DIAS_SEM[d]).join(", ") : "sem dia fixo"} (só sugestão).${rota.a_confirmar ? " Ordem ainda a confirmar em Rotas." : ""}</p>` : ""}</div>
     <p class="pequeno"><button class="link" id="m-todas">marcar as ${vis.length} da lista</button> · <button class="link" id="m-nenhuma">desmarcar tudo</button></p>
     <div class="scroll"><table><thead><tr><th><input type="checkbox" id="m-tudo" title="Marcar ou desmarcar todas da lista" aria-label="Marcar ou desmarcar todas da lista" ${vis.length && vis.every(e => st.marcadas.has(e.id)) ? "checked" : ""} ${vis.length ? "" : "disabled"}></th><th>Emp.</th><th>Data</th><th>Nota ou pedido</th><th>Cliente</th><th>Cidade</th><th title="Placa que veio na nota. Nota da Avícola sem placa pode ser retirada pelo cliente ou carga montada de última hora.">Placa na nota</th><th class="v">Peso</th><th class="v">Valor</th></tr></thead><tbody>
-    ${vis.map(e => `<tr><td><input type="checkbox" data-id="${e.id}" ${st.marcadas.has(e.id) ? "checked" : ""} aria-label="Incluir ${esc(docEnt(e))}"></td><td><b>${esc(sigla(e.empresas))}</b></td><td>${dataBR(diaDoc(e))}</td><td>${esc(docCurto(e))}</td><td>${esc(e.clientes?.nome)}<div class="pequeno">${esc(e.clientes?.bairro || "")}</div>${seloSitu(e, situ)}${e.aviso ? `<div class="pequeno alerta">${esc(e.aviso)}${e.aviso.startsWith("Este pedido saiu") ? "" : ` <button class="link" data-visto="${e.id}">já conferi</button>`}</div>` : ""}${e.saida_prevista ? `<div><span class="selo variavel">sai ${dataBR(e.saida_prevista)}${e.veiculo_previsto ? " · " + esc(inic(e.veiculo_previsto)) + " (" + esc(e.veiculo_previsto) + ")" : ""}</span> <button class="link" data-saida="${e.id}">tirar a data</button></div>` : ""}${e.pendencia ? `<div><span class="selo semplaca">pendente</span> <span class="pequeno alerta">${esc(e.pendencia)}</span> <button class="link" data-pend="${e.id}">resolvido</button></div>` : ""}</td><td>${esc(e.clientes?.cidade || "")}/${esc(e.clientes?.uf || "")}</td><td>${e.placa_nota ? esc(e.placa_nota) : !e.nota_k2 ? `<span class="pequeno">vem da carga</span>` : e.empresas?.codigo === "santa_massa" ? `<span class="pequeno">—</span>` : `<span class="selo semplaca" title="Pode ser cliente que retira ou carga de última hora: decida antes de montar">sem placa</span>`}</td><td class="v">${kg(e.peso_calc_kg)}${e.itens_sem_peso ? `<div class="pequeno alerta">${e.itens_sem_peso} item(ns) sem peso</div>` : ""}</td><td class="v">${brl(e.valor)}</td></tr>`).join("") || `<tr><td colspan="9" class="vazio">Nada aguardando carga${todas.length ? " com esses filtros" : ". Os pedidos do Velis entram aqui sozinhos; o que não vier, traga em Importar notas"}.</td></tr>`}
+    ${vis.map(e => `<tr><td><input type="checkbox" data-id="${e.id}" ${st.marcadas.has(e.id) ? "checked" : ""} aria-label="Incluir ${esc(docEnt(e))}"></td><td><b>${esc(sigla(e.empresas))}</b></td><td>${dataBR(diaDoc(e))}</td><td>${esc(docCurto(e))}${e.reentrega_de ? `<div><span class="selo retornar">entregar de novo</span></div>` : ""}</td><td>${esc(e.clientes?.nome)}<div class="pequeno">${esc(e.clientes?.bairro || "")}</div>${seloSitu(e, situ)}${e.aviso ? `<div class="pequeno alerta">${esc(e.aviso)}${e.aviso.startsWith("Este pedido saiu") ? "" : ` <button class="link" data-visto="${e.id}">já conferi</button>`}</div>` : ""}${e.saida_prevista ? `<div><span class="selo variavel">sai ${dataBR(e.saida_prevista)}${e.veiculo_previsto ? " · " + esc(inic(e.veiculo_previsto)) + " (" + esc(e.veiculo_previsto) + ")" : ""}</span> <button class="link" data-saida="${e.id}">tirar a data</button></div>` : ""}${e.pendencia ? `<div><span class="selo semplaca">pendente</span> <span class="pequeno alerta">${esc(e.pendencia)}</span> <button class="link" data-pend="${e.id}">resolvido</button></div>` : ""}</td><td>${esc(e.clientes?.cidade || "")}/${esc(e.clientes?.uf || "")}</td><td>${e.placa_nota ? esc(e.placa_nota) : !e.nota_k2 ? `<span class="pequeno">vem da carga</span>` : e.empresas?.codigo === "santa_massa" ? `<span class="pequeno">—</span>` : `<span class="selo semplaca" title="Pode ser cliente que retira ou carga de última hora: decida antes de montar">sem placa</span>`}</td><td class="v">${kg(e.peso_calc_kg)}${e.itens_sem_peso ? `<div class="pequeno alerta">${e.itens_sem_peso} item(ns) sem peso</div>` : ""}</td><td class="v">${brl(e.valor)}</td></tr>`).join("") || `<tr><td colspan="9" class="vazio">Nada aguardando carga${todas.length ? " com esses filtros" : ". Os pedidos do Velis entram aqui sozinhos; o que não vier, traga em Importar notas"}.</td></tr>`}
     </tbody></table></div>
     <div class="cartao"><b>Marcadas:</b> <span id="m-res">${resumo}</span>
       <div class="fila" style="flex-wrap:wrap"><div style="flex:2 1 16em"><label for="m-destino">Colocar em</label><select id="m-destino"><option value="">Nova carga</option>${(abertas || []).map(c => `<option value="${c.id}" ${String(c.id) === String(st.destino || "") ? "selected" : ""}>Carga existente: ${dataBR(c.data)} · ${esc(c.regiao || "")} · ${esc(c.placa || "sem veículo")}${c.motorista_id ? " · " + esc(nomeP(c.motorista_id)) : ""} · ${kg(pesoCarga(c))}${capDe(c.placa) ? " de " + kg(capDe(c.placa)) : ""}</option>`).join("")}</select></div>
