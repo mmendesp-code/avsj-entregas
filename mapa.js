@@ -80,24 +80,24 @@ window.criarMapa = ({ sb, $, esc, tela, toast, comPrazo, eu, aba, raiz, treino }
     const d = $("#gps-cartao"); if (!d || !eu()) return;
     const e = estado(), ligado = G.relogio != null, fila = ler(KF(), []).length;
     if (e.fim?.[G.carga] || vencida()) { d.innerHTML = `<p class="pequeno">Localização <b>desligada</b>: rota encerrada.${fila ? " Faltam posições para enviar; elas vão quando houver sinal." : ""}</p>`; return; }
-    d.className = "cartao";
+    d.className = "cartao"; const fim = CONFIG.etapas ? "" : `<button class="bt sec" id="gps-fim">Cheguei na empresa (desligar)</button>`; // com as etapas, a chegada é um botão da rota
     if (!ligado && !aceitou()) { d.innerHTML = `<h3 style="margin-top:0">Localização durante a rota</h3>
       <p class="pequeno">Se você ligar, a empresa vê no mapa onde o <b>veículo</b> está, para organizar as entregas. Vale só entre a saída da empresa e o toque em <b>Cheguei na empresa</b> (ou no máximo ${HORAS} horas). As posições são apagadas depois de 24 horas. Este aviso aparece só na primeira vez: nas próximas saídas, a localização liga sozinha neste celular. As entregas funcionam do mesmo jeito se você não ligar.</p>
       <div class="fila"><button class="bt" id="gps-liga">Entendi, ligar localização</button>${treino ? `<button class="bt sec" id="gps-sim">Treino: fingir que estou rodando</button>` : ""}</div>`;
     } else if (G.falta) { d.innerHTML = `<p style="margin-top:0"><b class="erro">${esc(G.erro)}</b> A empresa não está vendo o veículo no mapa.</p><p class="pequeno">${COMO[G.falta]}</p>
-      <div class="fila"><button class="bt" id="gps-denovo">Já liguei, conferir de novo</button><button class="bt sec" id="gps-fim">Cheguei na empresa (desligar)</button></div>`;
+      <div class="fila"><button class="bt" id="gps-denovo">Já liguei, conferir de novo</button>${fim}</div>`;
     } else { d.innerHTML = `<p style="margin-top:0">${G.erro ? `<b>${esc(G.erro)}</b>` : `<b>Localização ligada${G.sim ? " (percurso de treino)" : ""}.</b> ${G.em ? "Última enviada às " + new Date(G.em).toLocaleTimeString("pt-BR") + "." : "Procurando o sinal do GPS…"}`}${!navigator.onLine ? ` <b>Sem internet:</b> ${fila} posição(ões) guardada(s).` : ""}</p>
       <p class="pequeno">Deixe esta tela aberta e o celular no carregador. Com a tela apagada ou outro app na frente, o celular para de informar a posição; ela volta quando você abrir aqui.</p>
-      <button class="bt sec" id="gps-fim">Cheguei na empresa (desligar)</button>
+      ${fim}
       <p class="pequeno" style="margin-bottom:0"><button class="link" id="gps-recusa">Não ligar mais sozinho neste celular</button>${treino && !G.sim ? ` · <button class="link" id="gps-sim">Treino: fingir que estou rodando</button>` : ""}</p>`; }
     const aceitar = sim => { if (!aceitou()) guardar(KA(), new Date().toISOString()); const x = estado(); x.carga = G.carga; x.sim = sim; guardar(K(), x); ligar(sim); pintarCartao(); };
     $("#gps-denovo")?.addEventListener("click", () => { ligar(false); pintarCartao(); });
     $("#gps-recusa")?.addEventListener("click", () => { try { localStorage.removeItem(KA()); } catch {} desligar(); pintarCartao(); toast("Localização desligada. O aviso volta a aparecer em cada saída."); });
     $("#gps-liga")?.addEventListener("click", () => aceitar(false));
     $("#gps-sim")?.addEventListener("click", () => aceitar(true));
-    $("#gps-fim")?.addEventListener("click", () => { if (!confirm("Encerrar a rota e desligar a localização?")) return;
-      const x = estado(), t = new Date().toISOString(); (x.fim ||= {})[G.carga] = t; (x.encerrar ||= {})[G.carga] = t; guardar(K(), x); desligar(); enviar(); toast("Localização desligada."); });
+    $("#gps-fim")?.addEventListener("click", () => { if (!confirm("Encerrar a rota e desligar a localização?")) return; encerrar(G.carga); toast("Localização desligada."); });
   }
+  function encerrar(carga) { const x = estado(), t = new Date().toISOString(); (x.fim ||= {})[carga] = t; (x.encerrar ||= {})[carga] = t; guardar(K(), x); if (G.carga === carga) desligar(); enviar(); }
   function motorista({ carga, saida, rota }) { // chamado sempre que a tela da rota é desenhada
     const d = document.createElement("div"); d.id = "gps-cartao"; $("#paradas")?.before(d);
     const passou = estado().fim?.[carga] || Date.now() > new Date(saida).getTime() + HORAS * 3600e3;
@@ -199,5 +199,5 @@ window.criarMapa = ({ sb, $, esc, tela, toast, comPrazo, eu, aba, raiz, treino }
   setInterval(() => { if (eu() && aba() === "mapa" && !document.hidden) buscar(); }, SEG_TV * 1000);
   setInterval(() => { if (eu() && aba() === "mapa" && !document.hidden && treino) pintar(); }, 3000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden && eu() && aba() === "mapa") { manter(); buscar(); } });
-  return { motorista, tv, siglas, desligar };
+  return { motorista, encerrar, tv, siglas, desligar };
 };

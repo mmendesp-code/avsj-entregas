@@ -158,3 +158,9 @@ fieldset.devol legend{font-weight:600;padding:0 4px}
 .vd-rota{list-style:none;margin:8px 0 0;padding:0;counter-reset:p}.vd-rota li{counter-increment:p;display:grid;grid-template-columns:1.8em 1fr auto;gap:6px;align-items:start;padding:8px 0;border-top:1px solid var(--linha);line-height:1.3}
 .vd-rota li::before{content:counter(p);font-weight:700;color:var(--mut)}.vd-rota li.minha{background:var(--marca2);margin:0 -8px;padding:8px}
 @media(min-width:1000px){.vd-corpo{display:grid;grid-template-columns:1fr 380px;gap:24px;align-items:start}.vd-corpo:not(:has(aside)){grid-template-columns:1fr}}
+/* Conferir carga, trava da saída e volta */
+.travas{margin:6px 0;padding-left:1.2em}.travas li{margin:4px 0}
+.cg-it{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--linha)}.cg-nome{flex:1 1 180px;line-height:1.35}.cg-it button.mini{min-height:44px;padding:4px 14px}.cg-ok{font-weight:700;font-size:20px;color:var(--ok)}.cg-it.dif .cg-ok{color:var(--nao)}.cg-it.ok .cg-nome{color:var(--mut)}.cg-q{font-size:1.1em;color:var(--ink)}.cg-it summary{cursor:pointer;padding:2px 0}.cg-f{flex:1 1 100%}.cg-c{display:flex;gap:6px;align-items:center}.cg-c input{width:6.5em}.cg-f .bt{margin-top:8px}
+.cg-pe{position:sticky;bottom:0;background:var(--bg);border-top:1px solid var(--linha);padding:10px 0;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
+details[data-v]>summary{cursor:pointer}details[data-v] .parada{background:var(--bg)}details[data-v] h3{font-size:18px;margin:0}
+@media(max-width:600px){.cg-nome{flex-basis:100%}.cg-it button.mini{flex:1}.cg-c button.mini{flex:none}}

@@ -185,6 +185,7 @@ begin
   end loop;
   update public.pesagens g set nota_k2 = (70000 + g.pedido_id % 10000)::text, faturado_em = now() - interval '20 minutes' where true;
   update public.entregas set placa_nota = (select x.placa from public.cargas x where x.id = carga_id) where empresa_id = 2;
+  if to_regprocedure('privado.treino_conferir()') is not null then execute 'select privado.treino_conferir()'; end if;
   return 'Simulação pronta para a entrega: 4 cargas, com notas. A do celular é a de Cruzeiro.';
 end $$;
 

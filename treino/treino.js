@@ -2,13 +2,13 @@
 // Usa o mesmo app.js da operação, apontado para outro banco (projeto avsj-treino), com pessoas, clientes e pedidos inventados.
 // Não há Velis, K2 nem Santa Massa aqui: as chamadas que iriam ao Velis são trocadas por treino_ler, que só renova o horário.
 {
-window.CONFIG = { url: "https://hffuzzqrevlimvlfcszg.supabase.co", chave: "sb_publishable_RubEMDBlZK_E1Il81HqATA_pqQ0impY", bucket: "fotos-entregas", treino: true, retirada: true,
+window.CONFIG = { url: "https://hffuzzqrevlimvlfcszg.supabase.co", chave: "sb_publishable_RubEMDBlZK_E1Il81HqATA_pqQ0impY", bucket: "fotos-entregas", treino: true, retirada: true, etapas: true,
   // TV do mapa: o celular é o TRA1A01; os outros três andam sozinhos em estradas de verdade
   mapa: { treino: { real: "TRA1A01", rotas: { TRA1A01: "Cruzeiro", VEL2B02: "Campos do Jordão", SOL3C03: "Taubaté / Pinda", MAR4D04: "São José" } } } };
 const PAPEIS = {
   gestor: { nome: "Gerente", onde: "Notebook", txt: "Monta a carga, libera a nota e acompanha as entregas." },
   tv: { nome: "TV do pátio", onde: "Tela extra", txt: "Pedidos para separar e pesar. Muda sozinha." },
-  operador: { nome: "Pesagem", onde: "Celular", txt: "O operador digita o peso da balança." },
+  operador: { nome: "Pesagem", onde: "Celular", txt: "O operador digita o peso da balança, confere a carga e a volta." },
   motorista: { nome: "Motorista", onde: "Celular", txt: "Beto, com a placa TRA1A01." },
   vendedor: { nome: "Vendedor", onde: "Celular ou monitor", txt: "Malu acompanha os clientes dela, retira com o motorista e entrega." },
   mapa: { nome: "TV do mapa", onde: "Tela extra", txt: "Onde cada veículo está, pelo GPS do celular.", login: "tv" }
@@ -115,8 +115,11 @@ function pintarPainel(cli, est) {
       ${passo("Celular", "Pese os outros pedidos de Cruzeiro: PADARIA DONA FLOR, LANCHONETE PEDRO BALA e MERCADO QUINCAS.", "os pesados saem da lista da TV.")}
       ${passo("Notebook", "No Gerente, em <b>Montar carga</b>, escolha a rota Cruzeiro, marque todas, ponha a <b>data de hoje</b> na viagem e crie a carga. No <b>Romaneio</b>, escolha a placa TRA1A01 e o motorista Beto.", "o peso da carga aparece contra a capacidade do Bongo.")}
       ${passo("Notebook", "Em <b>Pode faturar</b>, toque em Vou faturar e informe um número de nota qualquer, como 70001. Repita com números diferentes nos outros da carga.", "a placa aparece para a nota e o pedido sai da lista. Nenhuma nota é emitida.")}
+      ${passo("Celular", "No <b>Motorista</b> (“trocar de tela”, no alto), veja a rota de Cruzeiro.", "não há botão de saída: aparece “Ainda não pode sair”, com o motivo. É a trava.")}
+      ${passo("Celular", "Volte à <b>Pesagem</b> e abra <b>Conferir carga</b>. Escolha Cruzeiro e toque em <b>Certo</b> produto a produto. Num deles, toque em <b>Não bate</b> e escreva menos do que a lista mostra. Toque também em “Tem produto que não está na lista”, registre um qualquer e depois diga que já tirou do caminhão. Conclua.", "a lista soma cada produto de todos os pedidos da carga, do jeito que a separação é feita. No fim, avisa que a logística precisa liberar a diferença.")}
+      ${passo("Notebook", "No Gerente, em <b>Romaneio</b>, veja o quadro “Saída travada”, escreva o motivo e toque em <b>Liberar a saída</b>.", "o quadro vira “Pronta para sair”, com nome, hora e motivo. No Motorista, toque em “Ver se já liberou” e o botão de saída aparece.")}
     </ol></details>
-    <details class="cartao" ${est.fase === "entrega" ? "open" : ""}><summary><b>Parte 2: entrega</b></summary><p class="pequeno">Continue a carga da parte 1 ou use “Zerar e pular para a entrega”. O celular pede a localização: pode negar, o teste segue igual.</p><ol>
+    <details class="cartao" ${est.fase === "entrega" ? "open" : ""}><summary><b>Parte 2: entrega</b></summary><p class="pequeno">Continue a carga da parte 1 ou use “Zerar e pular para a entrega”, que já deixa a carga conferida. O celular pede a localização: pode negar, o teste segue igual.</p><ol>
       ${passo("Celular", "No alto da tela, toque em “trocar de tela” e abra o <b>Motorista</b>, ou leia o QR dele.", "aparece a carga de Cruzeiro, com 6 paradas.")}
       ${passo("Celular", "Mude a ordem de uma parada e toque em <b>Saí da empresa</b>.", "no Gerente, em Romaneio, escolha a carga de Cruzeiro: ela mostra a hora da saída.")}
       ${passo("Celular", "Marque a primeira parada como <b>Entregue</b>.", "a barra da rota anda.")}
@@ -125,13 +128,16 @@ function pintarPainel(cli, est) {
       ${passo("Celular", "Ligue o modo avião e marque a quarta como <b>Entregue</b>. Depois desligue o modo avião.", "fica “aguardando sinal” e é enviada sozinha quando o sinal volta.")}
       ${passo("Celular", "Na quinta, toque em <b>Retornar</b> e, depois, em Entregue.", "a parada continua na rota até ser resolvida.")}
       ${passo("Notebook", "No Gerente, toque em <b>Painel</b>. Ele só se atualiza quando você toca de novo.", "percentual entregue, o que não foi entregue e os motivos.")}
+      ${passo("Celular", "No Motorista, deixe a última parada sem marcar e toque em <b>Cheguei na empresa</b>.", "o app avisa que falta uma parada e registra a hora da chegada.")}
+      ${passo("Celular", "Na <b>Pesagem</b>, abra <b>Volta</b>. Confira a nota não entregue e a parcial: mude uma quantidade, como se tivesse voltado menos.", "a diferença entre o que o motorista informou e o que voltou aparece em vermelho.")}
+      ${passo("Notebook", "No Gerente, em <b>Volta</b>, marque a parada esquecida como <b>Foi entregue</b>. Escolha <b>Entregar de novo</b> para uma nota e <b>Devolver</b> para a outra. Depois toque em <b>Fechar a viagem</b>.", "a primeira volta para Montar carga com a etiqueta “entregar de novo”. A outra fica em “Para acertar no K2” até você marcar. O botão de fechar só libera quando toda nota tem destino.")}
     </ol></details>
     <details class="cartao"><summary><b>Parte 3: mapa dos entregadores</b></summary><p class="pequeno">Precisa da carga de Cruzeiro pronta (parte 2). Os outros três veículos andam sozinhos, 4 vezes mais rápido que o normal, marcados como “simulado”.</p><ol>
       ${passo("Notebook", "Abra a <b>TV do mapa</b> e arraste para a tela extra.", "aparecem VEL, SOL e MAR andando.")}
       ${passo("Celular", "No <b>Motorista</b>, toque em <b>Saí da empresa</b>. Só na primeira vez, toque também em <b>Entendi, ligar localização</b> e permita a localização.", "em até 30 segundos o TRA aparece no mapa, onde você está.")}
       ${passo("Celular", "Apague a tela, ou abra o Waze, por 6 minutos.", "a TV mostra o TRA em cinza, “sem sinal desde” a hora em que parou. Ao reabrir o app, volta sozinho.")}
       ${passo("Celular", "Se puder, dê uma volta com o app aberto na tela.", "o rastro amarelo acompanha o caminho.")}
-      ${passo("Celular", "Toque em <b>Cheguei na empresa</b>.", "o TRA sai do mapa e o celular para de enviar.")}
+      ${passo("Celular", "Toque em <b>Cheguei na empresa</b>.", "o TRA sai do mapa, o celular para de enviar e a viagem fica com a hora da chegada.")}
     </ol><p class="pequeno">Para ver o TRA rodar sem sair de casa: zere, saia de novo e toque em “Treino: fingir que estou rodando”.</p></details>
     <details class="cartao"><summary><b>Parte 4: vendedor</b></summary><p class="pequeno">Precisa da carga de Cruzeiro pronta e com paradas ainda não marcadas: use “Zerar e pular para a entrega”. A Malu atende o Bar Vesuvio, a Lanchonete Pedro Bala e a Pizzaria Vadinho nessa rota.</p><ol>
       ${passo("Notebook", "Abra o <b>Vendedor</b> neste computador, ou leia o QR dele em outro celular.", "aparecem só os clientes da Malu. Em Rota do motorista, a rota de Cruzeiro mostra as 6 paradas; as dos outros vendedores vêm só com cliente, cidade e situação.")}
