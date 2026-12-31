@@ -67,7 +67,7 @@ async function abrirApp() {
 
 // ---------- Painel do treino ----------
 async function abrirPainel() {
-  $("#topo .marca").textContent = "Treino das entregas";
+  $("#topo .marca").textContent = "Pesou, Partiu · Treino";
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(e => console.warn(e));
   const cli = conta("painel");
   const erroCod = h.get("e") === "codigo"; if (erroCod) history.replaceState(null, "", location.pathname);

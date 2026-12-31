@@ -1,4 +1,4 @@
-# Entregas Avícola (piloto)
+# Pesou, Partiu (entregas da Avícola, piloto)
 
 App web para as entregas da Avícola São José e da Santa Massa.
 
