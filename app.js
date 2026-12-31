@@ -143,7 +143,7 @@ function carregarMapa() {
   return mapaMod ||= new Promise((ok, no) => { const e = document.createElement("script"); e.src = RAIZ + "mapa.js"; e.onload = ok; e.onerror = () => { mapaMod = null; no(new Error("Não carregou o mapa. Confira a internet.")); }; document.head.append(e); })
     .then(() => window.criarMapa({ sb, $, esc, tela, toast, comPrazo, eu: () => eu, aba: () => aba, raiz: RAIZ, treino: CONFIG.mapa.treino || null }));
 }
-const comMapa = l => CONFIG.mapa ? l.flatMap(a => a[0] === "tv" ? [a, ["mapa", "TV do mapa"]] : [a]) : l;
+const comMapa = l => CONFIG.mapa?.primeiro ? [["mapa", "TV do mapa"], ...l] : CONFIG.mapa ? l.flatMap(a => a[0] === "tv" ? [a, ["mapa", "TV do mapa"]] : [a]) : l;
 
 function abasDoPapel() {
   if (eu.papel === "motorista") return [["rota", "Minha rota"]];

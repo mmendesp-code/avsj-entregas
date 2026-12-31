@@ -120,6 +120,7 @@ window.criarMapa = ({ sb, $, esc, tela, toast, comPrazo, eu, aba, raiz, treino }
     if (!M.frota) { const { data } = await sb.from("veiculos").select("placa").eq("ativo", true); M.frota = (data || []).map(v => v.placa); }
     if (aba() !== "mapa") return;
     tela.innerHTML = `<section id="tvmapa"><div id="mapa" aria-label="Mapa da região"></div><aside><h1>Entregas na rua</h1><div id="mapa-l"></div><footer><span id="mapa-h"></span><span><button id="mapa-t">Ver todos</button> <button id="mapa-c">Tela cheia</button></span></footer></aside></section>`;
+    const alto = () => $("#tvmapa")?.style.setProperty("--topo", $("#tvmapa").getBoundingClientRect().top + scrollY + "px"); alto();
     const m = M.mapa = L.map("mapa", { preferCanvas: true, zoomControl: false, zoomSnap: .25, minZoom: 7, maxZoom: 15, attributionControl: false }).setView([-23.05, -45.4], 9);
     L.control.attribution({ prefix: false, position: "bottomleft" }).addAttribution(esc(M.base.fonte)).addTo(m); L.control.zoom({ position: "bottomright" }).addTo(m);
     const p = { interactive: false }, vias = {};
@@ -174,7 +175,7 @@ window.criarMapa = ({ sb, $, esc, tela, toast, comPrazo, eu, aba, raiz, treino }
       if (v.rastro?.length > 1) L.polyline(v.rastro, { interactive: false, color: v.st === "ok" ? "#ffc83d" : "#8d827e", weight: 4, opacity: .55 }).addTo(M.rastros);
       const q = m.latLngToContainerPoint(ll), fs = parseFloat(getComputedStyle($("#mapa")).fontSize); let n = 0; while (usados.some(u => Math.abs(u[0] - q.x) < fs * 5 && Math.abs(u[1] - (q.y - n * fs * 2.3)) < fs * 2.2)) n++; usados.push([q.x, q.y - n * fs * 2.3]); // etiquetas empilham quando os veículos estão juntos
       const html = `<i></i><b style="margin-bottom:${n * 2.3}em">${esc(nome(v))}</b>`, cls = `vei ${v.st}`; let k = M.marc.get(v.carga);
-      if (!k) { k = L.marker(ll, { interactive: false }).addTo(m); M.marc.set(v.carga, k); }
+      if (!k) { k = L.marker(ll, { interactive: false, icon: L.divIcon({ className: cls, html, iconSize: [0, 0] }) }).addTo(m); k._h = html + cls; M.marc.set(v.carga, k); }
       k.setLatLng(ll); if (k._h !== html + cls) { k.setIcon(L.divIcon({ className: cls, html, iconSize: [0, 0] })); k._h = html + cls; }
     }
     for (const [c, k] of M.marc) if (!vivos.has(c)) { k.remove(); M.marc.delete(c); }

@@ -130,7 +130,7 @@ fieldset.devol legend{font-weight:600;padding:0 4px}
 @media(max-width:430px){.pz .cam,.pz .busca{grid-template-columns:1fr}}
 #tv .sm .n{white-space:nowrap}@media(min-width:701px){#tv .sm{grid-template-columns:7.2em 1.5fr 3.2fr}}
 .placa-k2{background:#e8f0fb;color:#1f4f8a;border:1px solid #b5cbe9;border-radius:8px;padding:8px 12px;margin:6px 0}
-#tvmapa{background:#141110;color:#fff;height:calc(100vh - 62px);min-height:420px;display:grid;grid-template-columns:1fr clamp(270px,25vw,620px)}
+#tvmapa{background:#141110;color:#fff;height:calc(100vh - var(--topo,62px));min-height:420px;display:grid;grid-template-columns:1fr clamp(270px,25vw,620px)}
 #tvmapa:fullscreen{height:100vh}
 #mapa{background:#26211f;font:inherit;font-size:clamp(13px,1vw,24px);z-index:0}
 #mapa .leaflet-control-attribution{background:#141110b0;color:#c5bbb7;font-size:11px}

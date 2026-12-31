@@ -2,12 +2,15 @@
 // Usa o mesmo app.js da operação, apontado para outro banco (projeto avsj-treino), com pessoas, clientes e pedidos inventados.
 // Não há Velis, K2 nem Santa Massa aqui: as chamadas que iriam ao Velis são trocadas por treino_ler, que só renova o horário.
 {
-window.CONFIG = { url: "https://hffuzzqrevlimvlfcszg.supabase.co", chave: "sb_publishable_RubEMDBlZK_E1Il81HqATA_pqQ0impY", bucket: "fotos-entregas", treino: true };
+window.CONFIG = { url: "https://hffuzzqrevlimvlfcszg.supabase.co", chave: "sb_publishable_RubEMDBlZK_E1Il81HqATA_pqQ0impY", bucket: "fotos-entregas", treino: true,
+  // TV do mapa: o celular é o TRA1A01; os outros três andam sozinhos em estradas de verdade
+  mapa: { treino: { real: "TRA1A01", rotas: { TRA1A01: "Cruzeiro", VEL2B02: "Campos do Jordão", SOL3C03: "Taubaté / Pinda", MAR4D04: "São José" } } } };
 const PAPEIS = {
   gestor: { nome: "Gerente", onde: "Notebook", txt: "Monta a carga, libera a nota e acompanha as entregas." },
   tv: { nome: "TV do pátio", onde: "Tela extra", txt: "Pedidos para separar e pesar. Muda sozinha." },
   operador: { nome: "Pesagem", onde: "Celular", txt: "O operador digita o peso da balança." },
-  motorista: { nome: "Motorista", onde: "Celular", txt: "Beto, com a placa TRA1A01." }
+  motorista: { nome: "Motorista", onde: "Celular", txt: "Beto, com a placa TRA1A01." },
+  mapa: { nome: "TV do mapa", onde: "Tela extra", txt: "Onde cada veículo está, pelo GPS do celular.", login: "tv" }
 };
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -16,6 +19,7 @@ const COD = "treino:codigo";
 const criar = supabase.createClient;
 const como = new URLSearchParams(location.search).get("como");
 const papel = Object.hasOwn(PAPEIS, como || "") ? como : null;
+CONFIG.mapa.primeiro = papel === "mapa";
 
 // O código chega ao celular pelo QR, na parte do endereço que não vai para nenhum servidor, e sai da barra em seguida
 const h = new URLSearchParams(location.hash.slice(1));
@@ -45,7 +49,7 @@ async function abrirApp() {
   } } });
   supabase.createClient = () => cli;
   const { data: { session } } = await cli.auth.getSession().catch(() => ({ data: {} }));
-  if (!session) { const { error } = await entrar(cli, papel, codigo());
+  if (!session) { const { error } = await entrar(cli, PAPEIS[papel].login || papel, codigo());
     if (error && !semRede(error)) { if (error.status === 400) { apagar.call(L, COD); return location.replace("./#e=codigo"); }
       $("#tela").innerHTML = `<p class="erro">Não consegui entrar no treino: ${esc(error.message)}</p>`; return; } }
   // Simulação zerada em outra tela: esta joga fora o que guardou da rodada anterior e recarrega
@@ -118,10 +122,17 @@ function pintarPainel(cli, est) {
       ${passo("Celular", "Ligue o modo avião e marque a quarta como <b>Entregue</b>. Depois desligue o modo avião.", "fica “aguardando sinal” e é enviada sozinha quando o sinal volta.")}
       ${passo("Celular", "Na quinta, toque em <b>Retornar</b> e, depois, em Entregue.", "a parada continua na rota até ser resolvida.")}
       ${passo("Notebook", "No Gerente, toque em <b>Painel</b>. Ele só se atualiza quando você toca de novo.", "percentual entregue, o que não foi entregue e os motivos.")}
-    </ol></details></div>`;
+    </ol></details>
+    <details class="cartao"><summary><b>Parte 3: mapa dos entregadores</b></summary><p class="pequeno">Precisa da carga de Cruzeiro pronta (parte 2). Os outros três veículos andam sozinhos, 4 vezes mais rápido que o normal, marcados como “simulado”.</p><ol>
+      ${passo("Notebook", "Abra a <b>TV do mapa</b> e arraste para a tela extra.", "aparecem VEL, SOL e MAR andando.")}
+      ${passo("Celular", "No <b>Motorista</b>, toque em <b>Saí da empresa</b> e em <b>Entendi, ligar localização</b>. Permita a localização.", "em até 30 segundos o TRA aparece no mapa, onde você está.")}
+      ${passo("Celular", "Apague a tela, ou abra o Waze, por 6 minutos.", "a TV mostra o TRA em cinza, “sem sinal desde” a hora em que parou. Ao reabrir o app, volta sozinho.")}
+      ${passo("Celular", "Se puder, dê uma volta com o app aberto na tela.", "o rastro amarelo acompanha o caminho.")}
+      ${passo("Celular", "Toque em <b>Cheguei na empresa</b>.", "o TRA sai do mapa e o celular para de enviar.")}
+    </ol><p class="pequeno">Para ver o TRA rodar sem sair de casa: zere, saia de novo e escolha “Treino: fingir que estou rodando”.</p></details></div>`;
   const msg = (t, ruim) => { const m = $("#t-msg"); m.textContent = t; m.className = ruim ? "erro" : ""; };
   document.querySelectorAll("[data-abre]").forEach(a => a.addEventListener("click", e => { if (innerWidth < 700) return; // no celular abre na mesma aba
-    e.preventDefault(); const k = a.dataset.abre; if (!window.open(a.href, "treino-" + k, k === "tv" ? "popup,width=1280,height=720" : "")) location.href = a.href; }));
+    e.preventDefault(); const k = a.dataset.abre; if (!window.open(a.href, "treino-" + k, PAPEIS[k].onde === "Tela extra" ? "popup,width=1280,height=720" : "")) location.href = a.href; }));
   document.querySelectorAll("[data-qr]").forEach(b => b.addEventListener("click", async () => { const box = $(`[data-qr-de="${b.dataset.qr}"]`);
     if (box.innerHTML) { box.innerHTML = ""; b.textContent = "Mostrar QR para o celular"; return; }
     if (!window.qrcode) await new Promise((ok, er) => { const s = document.createElement("script"); s.src = "qrcode.js"; s.onload = ok; s.onerror = er; document.body.append(s); });
