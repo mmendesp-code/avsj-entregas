@@ -1979,7 +1979,7 @@ async function telaCargasTeste() {
   if (st.vista) return telaPrevisaoVista(st);
   tela.innerHTML = `<p class="vazio">Carregando pedidos…</p>`;
   const prevs = await dadosPrevisoes();
-  const desde = st.desde.replace("T", " "), ate = st.ate ? st.ate.replace("T", " ") : "9999";
+  const desde = st.desde.replace("T", " "), ate = st.ate ? st.ate.replace("T", " ") : "9999-12-31";
   const [{ data: peds }, { data: regs }, { data: sinc }, manual, velis, varS] = await Promise.all([
     sb.from("pedidos_velis").select("*").gte("enviado_em", desde).lte("enviado_em", ate).order("enviado_em").limit(2000),
     sb.from("regioes_cidades").select("*").order("regiao"), sb.from("sincronizacoes").select("*").eq("nome", "pedidos_velis").maybeSingle(),
