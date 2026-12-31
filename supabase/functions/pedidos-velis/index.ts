@@ -76,11 +76,15 @@ Deno.serve(async (req) => {
     // 2) O que já está guardado, e quais pedidos precisam ter os itens lidos
     const guardado = new Map<number, any>();
     for (let k = 0; k < janela.length; k += 300) {
-      const { data, error } = await admin.from("pedidos_velis").select("id,valor,status_aprovacao,obs,sumiu_em,cliente_velis_id").in("id", janela.slice(k, k + 300).map(o => o.id));
+      const { data, error } = await admin.from("pedidos_velis").select("id,valor,status_aprovacao,obs,sumiu_em,cliente_velis_id,forma_pgto").in("id", janela.slice(k, k + 300).map(o => o.id));
       if (error) throw new Error(error.message);
       for (const g of data || []) guardado.set(g.id, g);
     }
-    const mudou = (o: any) => { const g = guardado.get(o.id); return !g || g.sumiu_em || g.obs == null || g.cliente_velis_id == null || g.obs !== obsPedido(o) || g.status_aprovacao !== o.approvalStatus || Math.abs(Number(g.valor || 0) - Number(o.value || 0)) > 0.011; };
+    // Forma de pagamento (PIX): vem só o código no pedido. Pedido aberto guardado antes de existir este campo é relido uma vez, para trazer também o preço dos itens
+    const formas = new Map<number, string>();
+    for (const x of await get("/api/paymentForms")) formas.set(x.id, String(x.name || "").trim());
+    const forma = (o: any) => formas.get(o.paymentFormsId) || "";
+    const mudou = (o: any) => { const g = guardado.get(o.id); return !g || g.sumiu_em || g.obs == null || g.cliente_velis_id == null || g.obs !== obsPedido(o) || (o.approvalStatus === 102 && g.forma_pgto !== forma(o)) || g.status_aprovacao !== o.approvalStatus || Math.abs(Number(g.valor || 0) - Number(o.value || 0)) > 0.011; };
     const semEndereco = new Set<number>(), recente = horaLocal(Date.now() - 48 * 3600e3);
     if (auto) {
       const ids = [...new Set(janela.filter(o => o.approvalStatus === 102).map(o => o.customerId))];
@@ -107,7 +111,7 @@ Deno.serve(async (req) => {
     for (let k = 0; k < ler.length; k += 8) {
       await Promise.all(ler.slice(k, k + 8).map(async o => {
         const d = await get(`/api/pedidos/${o.id}`);
-        itensDe.set(o.id, semCopias(d.items || []).map((it: any) => { const p = P.get(it.productId) || {}; return { codigo: p.code ? String(p.code).trim() : String(it.productId), descricao: p.name || null, unidade: (p.presentation || "").toUpperCase().trim() || null, qtd: it.quantity, qtd_faturada: it.billedQuantity, pesavel: !!p.weighable, obs: String(it.notes || "").replace(/\s+/g, " ").trim() || null, obs_produto: String(p.salesNote || "").replace(/\s+/g, " ").trim() || null }; }));
+        itensDe.set(o.id, semCopias(d.items || []).map((it: any) => { const p = P.get(it.productId) || {}; return { codigo: p.code ? String(p.code).trim() : String(it.productId), descricao: p.name || null, unidade: (p.presentation || "").toUpperCase().trim() || null, qtd: it.quantity, preco: it.unitValue ?? null, qtd_faturada: it.billedQuantity, pesavel: !!p.weighable, obs: String(it.notes || "").replace(/\s+/g, " ").trim() || null, obs_produto: String(p.salesNote || "").replace(/\s+/g, " ").trim() || null }; }));
         const c = d.order?.customer;
         if (c?.id) {
           const a = c.shippingAddress || c.billingAddress || {};
@@ -119,7 +123,7 @@ Deno.serve(async (req) => {
     }
     if (cliNovos.size) { const { error } = await admin.from("velis_clientes").upsert([...cliNovos.values()]); if (error) throw new Error(error.message); }
     // 4) Grava: pedido novo e recente guarda também a primeira leitura (itens_originais); pedido já guardado nunca perde a foto
-    const linha = (o: any) => { const c: any = C.get(o.customerId) || {}; return { id: o.id, id_erp: o.idErp || null, enviado_em: o.sendTime, cliente_velis_id: o.customerId, cnpj: c.cnpj || null, cliente_nome: c.nome || null, cidade: c.cidade || null, uf: c.uf || null, bairro: c.bairro || null, vendedor_velis_id: o.salesmanId, valor: o.value, status_aprovacao: o.approvalStatus, status_entrega: o.shippingStatus, itens: itensDe.get(o.id) || [], obs: obsPedido(o), sumiu_em: null, atualizado_em: agora() }; };
+    const linha = (o: any) => { const c: any = C.get(o.customerId) || {}; return { id: o.id, id_erp: o.idErp || null, enviado_em: o.sendTime, cliente_velis_id: o.customerId, cnpj: c.cnpj || null, cliente_nome: c.nome || null, cidade: c.cidade || null, uf: c.uf || null, bairro: c.bairro || null, vendedor_velis_id: o.salesmanId, valor: o.value, status_aprovacao: o.approvalStatus, status_entrega: o.shippingStatus, itens: itensDe.get(o.id) || [], obs: obsPedido(o), forma_pgto: forma(o), sumiu_em: null, atualizado_em: agora() }; };
     const novos = ler.filter(o => !guardado.has(o.id)).map(o => ({ ...linha(o), itens_originais: (o.sendTime || "") >= limiteFoto && o.approvalStatus !== 103 ? (itensDe.get(o.id) || []) : null }));
     const velhos = ler.filter(o => guardado.has(o.id)).map(linha);
     if (novos.length) { const { error } = await admin.from("pedidos_velis").upsert(novos); if (error) throw new Error(error.message); }

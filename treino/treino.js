@@ -106,7 +106,7 @@ function pintarPainel(cli, est) {
       ${passo("Notebook", "Abra a <b>TV do pátio</b>, arraste a janela para a tela extra e aperte F11. Depois abra o <b>Gerente</b>.", "a TV mostra 13 pedidos aguardando, e passa sozinha para as caixas da Santa Massa.")}
       ${passo("Celular", "Aponte a câmera para o QR do quadro <b>Pesagem</b>, no alto desta página.", "aparece a lista de pedidos com itens de balança.")}
       ${passo("Celular", "Abra o <b>BAR VESUVIO</b>. Digite 23,6 na mussarela e confirme. Digite 15,3 no presunto, confirme e conclua.", "a tela mostra a diferença para o pedido. Em até 20 segundos a TV passa para Pesando e depois conta 1 pesado.")}
-      ${passo("Celular", "Pese o <b>ACOUGUE NACIB</b>, que está aguardando pix.", "ele pesa normalmente. No Gerente, em Pode faturar, fica em “Aguardando o Pix” até você tocar em Pix pago.")}
+      ${passo("Celular", "Pese o <b>ACOUGUE NACIB</b>, que paga com Pix.", "ele pesa normalmente. No Gerente, em Pode faturar, fica em “Aguardando o Pix” com o valor a cobrar pelo peso da balança, até você tocar em Pix pago. O LANCHES ILHEUS também está lá: paga com Pix e não passa na balança.")}
       ${passo("Notebook", "Aqui no painel, toque em <b>Cliente muda um pedido</b>.", "o Bar Vesuvio volta para o topo da TV como “Pedido mudou”, e o celular pede para pesar de novo.")}
       ${passo("Notebook", "Toque em <b>Chegar um pedido novo</b>.", "ele entra na TV e no celular em até 20 segundos.")}
       ${passo("Celular", "Pese os outros pedidos de Cruzeiro: PADARIA DONA FLOR, LANCHONETE PEDRO BALA e MERCADO QUINCAS.", "os pesados saem da lista da TV.")}
