@@ -136,6 +136,8 @@ function pintarPainel(cli, est) {
       ${passo("Celular", "No <b>Motorista</b>, toque em <b>Saí da empresa</b> e marque a primeira parada como Entregue.", "em até 30 segundos o Vendedor mostra a saída e quantas paradas faltam antes de cada cliente.")}
       ${passo("Vendedor", "Na <b>PIZZARIA VADINHO</b>, toque em <b>Retirei com o motorista</b>, confira os itens e confirme.", "ela passa para “Comigo, para entregar”. No celular do motorista, a parada mostra que a Malu retirou e fica sem botões, em até 2 minutos.")}
       ${passo("Vendedor", "Toque em <b>Entreguei ao cliente</b>, escreva quem recebeu e confirme.", "vai para “Entregues hoje”. No Gerente, o Painel conta como entregue.")}
+      ${passo("Vendedor", "Retire a <b>LANCHONETE PEDRO BALA</b>, toque em <b>Cliente recusou</b>, escolha o motivo e marque <b>Comigo, vou devolver depois</b>.", "se o motivo pedir, o app exige a foto. O Gerente recebe o aviso e vê que a mercadoria está com a Malu.")}
+      ${passo("Vendedor", "Toque em <b>Devolvi a mercadoria</b> e em <b>Devolvi ao motorista</b>.", "no celular do motorista, a parada diz que a mercadoria voltou para ele levar à empresa.")}
       ${passo("Vendedor", "Retire outro cliente e toque em <b>Desfazer retirada</b>.", "a parada volta para a rota do motorista.")}
       ${passo("Celular", "No Motorista, marque um cliente da Malu como <b>Não entregue</b>.", "o Vendedor recebe o aviso em Avisos.")}
     </ol></details></div>`;

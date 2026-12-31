@@ -16,9 +16,11 @@ const diaDoc = e => e.emissao || (e.pedido_em ? new Date(e.pedido_em).toLocaleDa
 const dataBR = s => s ? s.slice(0, 10).split("-").reverse().join("/") : "";
 const horaBR = s => s ? new Date(s).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
 const NOME_STATUS = { pendente: "Pendente", entregue: "Entregue", nao_entregue: "Não entregue", parcial: "Parcial", retornar: "Retornar", retirado: "Cliente retirou", com_vendedor: "Com o vendedor" };
-const NOME_EVENTO = { retirada_vendedor: "Vendedor retirou com o motorista", retirada_desfeita: "Retirada desfeita" };
+const NOME_EVENTO = { retirada_vendedor: "Vendedor retirou com o motorista", retirada_desfeita: "Retirada desfeita", devolvida_motorista: "Vendedor devolveu ao motorista", devolvida_empresa: "Vendedor deixou a devolução na empresa" };
 // Mercadoria que o vendedor retirou com o motorista e ainda não entregou ao cliente
 const comVendedor = e => !!e?.retirada_em && ["pendente", "retornar"].includes(e.status);
+// Recusa registrada pelo vendedor: com quem está a mercadoria que voltou
+const devolucaoCom = e => !e?.devolucao_com ? "" : "Mercadoria " + { vendedor: `com ${eu?.id === e.retirada_por ? "você" : e.retirada_nome || "o vendedor"}, a devolver`, motorista: "devolvida ao motorista", empresa: "deixada na empresa" }[e.devolucao_com];
 const sitEntrega = e => comVendedor(e) ? "com_vendedor" : e.status;
 const NOME_PAPEL = { motorista: "Motorista", vendedor: "Vendedor", gestor: "Gestor", logistica: "Logística", operador: "Operador da pesagem", tv: "TV do pátio" };
 const NOME_ACAO = { ligou: "Ligou", visitou: "Visitou", remarcou: "Remarcou", cancelou: "Cancelou", outro: "Outro" };
@@ -302,7 +304,7 @@ function cartaoParada(p, i, n) {
     <div class="notas">${p.entregas.map(e => `${e.empresas?.sigla ? esc(e.empresas.sigla) + " " : ""}${esc(docEnt(e))}`).join(", ")} · ${brl(p.valor)}</div>
     ${p.status === "pendente" && minhas.some(e => !e.nota_k2) ? `<p class="pequeno alerta"><b>Ainda sem nota.</b> Confira com a logística antes de sair.</p>` : ""}
     ${p.status !== "pendente" ? `<p><span class="selo ${p.status}">${NOME_STATUS[p.status]}</span> ${horaBR(p.status === "com_vendedor" ? doVend[0]?.retirada_em : e0.marcado_em)}${mot ? " · " + esc(mot) : ""}${e0.observacao ? " · " + esc(e0.observacao) : ""}</p>` : ""}
-    ${doVend.length ? `<p><b>${esc(doVend[0].retirada_nome || "O vendedor")}</b> retirou ${minhas.length ? esc(doVend.map(docEnt).join(", ")) : "a mercadoria"} em ${horaBR(doVend[0].retirada_em)}.${doVend.every(e => e.status === "entregue") ? " Já entregou ao cliente." : ""}${minhas.length ? "" : " Você não precisa passar aqui."}</p>` : ""}
+    ${doVend.length ? `<p><b>${esc(doVend[0].retirada_nome || "O vendedor")}</b> retirou ${minhas.length ? esc(doVend.map(docEnt).join(", ")) : "a mercadoria"} em ${horaBR(doVend[0].retirada_em)}.${doVend.every(e => e.status === "entregue") ? " Já entregou ao cliente." : ""}${doVend[0].devolucao_com ? ` O cliente recusou. ${doVend[0].devolucao_com === "motorista" ? "<b>A mercadoria voltou para você: leve para a empresa.</b>" : esc(devolucaoCom(doVend[0])) + "."}` : ""}${minhas.length ? "" : " Você não precisa passar aqui."}</p>` : ""}
     ${p.entregas.filter(e => e.devolucao?.length).map(e => `<p class="pequeno"><b>${esc(docEnt(e))}</b> · ${esc(textoDevolucao(e, true))}</p>`).join("")}
     ${naFila ? `<p class="pequeno">Guardado no celular: vai ser enviado quando tiver sinal.</p>` : ""}
     ${!minhas.length ? "" : `${p.status !== "pendente" ? `<p class="pequeno">Para corrigir, toque na opção certa.</p>` : ""}
@@ -411,7 +413,14 @@ function reduzirFoto(file) {
 function dataUrlParaBlob(d) { const [cab, b64] = d.split(","); const bin = atob(b64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new Blob([u], { type: cab.match(/:(.*?);/)[1] }); }
 async function gravarParada(item) {
   if (item.por) { // registros do vendedor: só pelas funções do banco, que conferem se o cliente é dele
-    const { error } = await comPrazo(sb.rpc(item.tipo, { p_ids: item.ids, ...(item.tipo === "vendedor_desfazer" ? {} : { p_em: item.em }), ...(item.tipo === "vendedor_entregar" ? { p_recebeu: item.recebeu } : {}) }), 15000);
+    let foto = null;
+    if (item.foto) { foto = `${item.ids[0]}/${Date.parse(item.em)}.jpg`;
+      const { error } = await comPrazo(sb.storage.from(CONFIG.bucket).upload(foto, dataUrlParaBlob(item.foto), { contentType: "image/jpeg" }), 30000);
+      if (error && !/exists|duplicate/i.test(error.message + error.error) && String(error.statusCode) !== "409") { // já enviada numa tentativa anterior: segue
+        if (String(error.statusCode) !== "403") throw error;
+        const e = new Error(error.message); e.recusada = true; e.aviso = "Não foi gravado: a foto não foi aceita, porque a mercadoria não consta com você. Atualize a tela."; throw e; } }
+    const extra = { vendedor_retirar: { p_em: item.em }, vendedor_entregar: { p_em: item.em, p_recebeu: item.recebeu }, vendedor_recusa: { p_em: item.em, p_motivo: item.motivo_id, p_obs: item.obs, p_foto: foto, p_com: item.com }, vendedor_devolveu: { p_com: item.com } }[item.tipo];
+    const { error } = await comPrazo(sb.rpc(item.tipo, { p_ids: item.ids, ...extra }), 15000);
     if (error && ["P0001", "42501"].includes(error.code)) { const e = new Error(error.message); e.recusada = true; e.aviso = "Não foi gravado: " + error.message + "."; throw e; }
     if (error) throw error; return;
   }
@@ -468,7 +477,7 @@ async function telaAvisos() {
         <div class="fila" style="align-items:flex-start"><div style="flex:3"><b>${esc(c.nome)}</b> <span class="selo ${e.status}">${NOME_STATUS[e.status] || ""}</span>
         <div class="end">${esc(enderecoTexto(c))}</div>
         <div class="notas">${esc(e.empresas?.nome || "")} · ${esc(docEnt(e))} · ${brl(e.valor)} · viagem ${dataBR(e.cargas?.data)} · ${horaBR(e.marcado_em)}${eu.papel === "vendedor" ? "" : e.vendedor_nota ? " · vendedor " + esc(e.vendedor_nota) : ""}</div>
-        <p>Motivo: <b>${esc(e.motivos?.descricao || "não informado")}</b>${e.observacao ? `<br>${esc(e.observacao)}` : ""}${e.devolucao?.length ? `<br>${esc(textoDevolucao(e))}` : ""}</p>
+        <p>Motivo: <b>${esc(e.motivos?.descricao || "não informado")}</b>${e.observacao ? `<br>${esc(e.observacao)}` : ""}${e.devolucao?.length ? `<br>${esc(textoDevolucao(e))}` : ""}${e.devolucao_com ? `<br><b>${esc(devolucaoCom(e))}</b>` : ""}</p>
         ${ac.length ? `<p class="pequeno">${ac.map(x => `${horaBR(x.criado_em)}: ${NOME_ACAO[x.tipo]}${x.nova_data ? " para " + dataBR(x.nova_data) : ""}${x.descricao ? " · " + esc(x.descricao) : ""}`).join("<br>")}</p>` : ""}
         </div>${fotos[i] ? `<img class="foto" alt="Foto do local" src="${fotos[i]}" data-grande="${i}">` : ""}</div>
         <div class="fila">
@@ -517,16 +526,19 @@ function aplicarFilaVendedor(ents) {
     for (const id of it.ids) { const e = porId.get(id); if (!e) continue; e._naFila = true;
       if (it.tipo === "vendedor_retirar") Object.assign(e, { retirada_em: it.em, retirada_por: eu.id, retirada_nome: eu.nome });
       else if (it.tipo === "vendedor_entregar") Object.assign(e, { status: "entregue", marcado_em: it.em, marcado_por: eu.id, observacao: it.recebeu ? "Recebido por " + it.recebeu : null });
-      else if (e.status === "entregue") Object.assign(e, { status: "pendente", marcado_em: null, observacao: null });
+      else if (it.tipo === "vendedor_recusa") Object.assign(e, { status: "nao_entregue", marcado_em: it.em, marcado_por: eu.id, motivo_id: it.motivo_id, motivos: motivos.find(m => m.id === it.motivo_id) || null, observacao: it.obs, devolucao_com: it.com });
+      else if (it.tipo === "vendedor_devolveu") e.devolucao_com = it.com;
+      else if (["entregue", "nao_entregue"].includes(e.status)) Object.assign(e, { status: "pendente", marcado_em: null, observacao: null, motivos: null, devolucao_com: null });
       else Object.assign(e, { retirada_em: null, retirada_por: null, retirada_nome: null }); } }
   return ents;
 }
 function secaoVendedor(e) {
   if (!e.carga_id || !e.retirada_em && e.status === "pendente" && e.cargas?.data > hoje()) return "espera";
+  if (e.devolucao_com === "vendedor" && e.retirada_por === eu.id) return "devolver";
   if (comVendedor(e)) return e.retirada_por === eu.id ? "comigo" : "rua";
   return ["pendente", "retornar"].includes(e.status) ? "rua" : e.status === "entregue" ? "entregue" : "problema";
 }
-const VD_SECOES = [["comigo", "Comigo, para entregar"], ["rua", "Com o motorista"], ["problema", "Não entregues e parciais"], ["entregue", "Entregues hoje"], ["espera", "Aguardando carga"]];
+const VD_SECOES = [["comigo", "Comigo, para entregar"], ["devolver", "Comigo, para devolver"], ["rua", "Com o motorista"], ["problema", "Não entregues e parciais"], ["entregue", "Entregues hoje"], ["espera", "Aguardando carga"]];
 async function telaVendedor() {
   const vez = telaVendedor.vez = (telaVendedor.vez || 0) + 1;
   let pacote = null, offline = !navigator.onLine;
@@ -538,7 +550,7 @@ async function telaVendedor() {
   const grupos = new Map();
   for (const e of aplicarFilaVendedor(pacote.entregas)) { const s = secaoVendedor(e);
     if (["entregue", "problema"].includes(s) && e.cargas?.data !== hj && diaDe(e.marcado_em) !== hj) continue; // os outros dias ficam no Histórico
-    const k = [s, e.carga_id, e.cliente_id || "n" + e.id, e.retirada_por || "", s === "problema" ? e.status : ""].join("|");
+    const k = [s, e.carga_id, e.cliente_id || "n" + e.id, e.retirada_por || "", s === "problema" ? e.status + (e.devolucao_com || "") : ""].join("|");
     if (!grupos.has(k)) grupos.set(k, { s, k, c: e.clientes || {}, carga: pacote.cargas[e.carga_id], l: [] }); grupos.get(k).l.push(e); }
   const gs = [...grupos.values()], de = s => gs.filter(g => g.s === s), nFila = lerFila().filter(x => x.por === eu.id).length;
   const rotas = Object.entries(pacote.cargas).filter(([, c]) => c.data === hj || c.data < hj && c.paradas.some(p => p.minha && ["pendente", "retornar", "com_vendedor"].includes(p.status))).sort((a, b) => !!b[1].saiu_em - !!a[1].saiu_em || b[1].data.localeCompare(a[1].data) || (a[1].placa || "").localeCompare(b[1].placa || ""));
@@ -546,7 +558,7 @@ async function telaVendedor() {
   const mostra = VD_SECOES.filter(([s]) => (!VD.sit || VD.sit === s) && de(s).length);
   const html = `<h1>Acompanhar entregas</h1>
     <p class="sub">Só os seus clientes. ${offline ? "Sem internet: lista guardada" : "Atualizado"} em ${horaBR(pacote.em)}.${nFila ? ` <b>${plural(nFila, "registro aguardando", "registros aguardando")} sinal.</b>` : ""}</p>
-    <div class="resumo">${VD_SECOES.map(([s, n]) => `<button class="rbox ${s === "problema" ? "nao" : ""} ${VD.sit === s ? "ativo" : ""}" data-vs="${s}" aria-pressed="${VD.sit === s}"><b>${de(s).length}</b>${n.replace(", para entregar", "").toLowerCase()}</button>`).join("")}</div>
+    <div class="resumo">${VD_SECOES.filter(([s]) => s !== "devolver" || de(s).length).map(([s, n]) => `<button class="rbox ${s === "problema" ? "nao" : ""} ${VD.sit === s ? "ativo" : ""}" data-vs="${s}" aria-pressed="${VD.sit === s}"><b>${de(s).length}</b>${n.toLowerCase()}</button>`).join("")}</div>
     <div class="vd-corpo"><div>${mostra.map(([s, n]) => `<section><h2>${n}</h2><div class="lista-ent">${de(s).map(cartaoVendedor).join("")}</div></section>`).join("") || `<p class="vazio">${VD.sit ? "Nada nesta situação agora." : "Nenhuma entrega dos seus clientes hoje. As anteriores estão em Histórico."}</p>`}</div>
     ${rotas.length ? `<aside><h2>Rota do motorista</h2>${rotas.map(([id, c]) => rotaVendedor(id, c)).join("")}</aside>` : ""}</div>`;
   if ($("#vd") && VD.html === html.replace(/em \d\d\/\d\d,? \d\d:\d\d\./, "")) { $("#vd .sub").innerHTML = html.match(/<p class="sub">([\s\S]*?)<\/p>/)[1]; return; } // nada mudou: não mexe no que a pessoa está lendo
@@ -560,12 +572,12 @@ async function telaVendedor() {
 }
 const ABERTA = p => p.status === "pendente" || p.status === "retornar";
 function cartaoVendedor(g) {
-  const { s, c, carga, l } = g, e = l[0], bt = (a, n, cls = "") => `<button class="bt ${cls}" data-vac="${a}" data-g="${esc(g.k)}">${n}</button>`;
+  const { c, carga, l } = g, s = g.s === "devolver" ? "problema" : g.s, e = l[0], bt = (a, n, cls = "") => `<button class="bt ${cls}" data-vac="${a}" data-g="${esc(g.k)}">${n}</button>`;
   const ps = carga?.paradas || [], i = ps.findIndex(p => p.minha && p.cliente_id === e.cliente_id), antes = ps.slice(0, Math.max(i, 0)).filter(ABERTA).length;
   const mot = carga ? `${esc(carga.motorista || "motorista a definir")}${carga.placa ? " · " + esc(carga.placa) : ""}` : "";
   const txt = { comigo: `Retirada em ${horaBR(e.retirada_em)} com ${mot}.`,
     rua: e.retirada_em ? `Está com ${esc(e.retirada_nome || "outro vendedor")} desde ${horaBR(e.retirada_em)}.` : `${mot}<br>${carga?.saiu_em ? `Saiu ${horaBR(carga.saiu_em)}. ${e.status === "retornar" ? "O motorista vai voltar a passar." : i < 0 ? "" : antes ? `Faltam ${plural(antes, "parada", "paradas")} antes desta.` : "É a próxima parada."}` : `Ainda não registrou a saída.${i < 0 ? "" : ` Parada ${i + 1} de ${ps.length}.`}`}`,
-    problema: `${horaBR(e.marcado_em)} · ${mot}${e.motivos ? `<br>Motivo: <b>${esc(e.motivos.descricao)}</b>` : ""}${e.observacao ? `<br>${esc(e.observacao)}` : ""}`,
+    problema: `${horaBR(e.marcado_em)} · ${mot}${e.motivos ? `<br>Motivo: <b>${esc(e.motivos.descricao)}</b>` : ""}${e.observacao ? `<br>${esc(e.observacao)}` : ""}${e.devolucao_com ? `<br><b>${esc(devolucaoCom(e))}.</b>` : ""}`,
     entregue: `${horaBR(e.marcado_em)} · ${e.retirada_em ? "entregue por " + esc(e.retirada_nome || "vendedor") : mot}${e.observacao ? `<br>${esc(e.observacao)}` : ""}`,
     espera: carga ? `Carga de ${dataBR(carga.data)} · ${mot}` : e.nota_k2 ? "Com nota, ainda sem carga." : "Pedido recebido, ainda sem carga." }[s];
   return `<div class="cartao ent ${s === "comigo" ? "com_vendedor" : s === "espera" ? "" : sitEntrega(e)}">
@@ -573,9 +585,10 @@ function cartaoVendedor(g) {
     <p>${txt}</p>
     <p class="notas">${l.map(x => `<button class="link" data-vver="${x.id}" data-g="${esc(g.k)}">${x.empresas?.sigla ? esc(x.empresas.sigla) + " " : ""}${esc(docEnt(x))}</button>`).join(" ")} ${brl(l.reduce((t, x) => t + Number(x.valor || 0), 0))}</p>
     ${l.some(x => x._naFila) ? `<p class="pequeno">Guardado neste aparelho: vai ser enviado quando tiver sinal.</p>` : ""}
-    ${s === "comigo" ? `<div class="fila">${bt("entregar", "Entreguei ao cliente", "ok")}${bt("desfazer", "Desfazer retirada", "sec")}</div>` : ""}
+    ${s === "comigo" ? `<div class="fila">${bt("entregar", "Entreguei ao cliente", "ok")}${bt("recusa", "Cliente recusou", "nao")}</div><button class="link" data-vac="desfazer" data-g="${esc(g.k)}">Desfazer retirada</button>` : ""}
+    ${s === "problema" && e.devolucao_com === "vendedor" && e.retirada_por === eu.id ? bt("devolveu", "Devolvi a mercadoria") : ""}
     ${s === "rua" && !e.retirada_em ? bt("retirar", "Retirei com o motorista") : ""}
-    ${s === "entregue" && e.retirada_por === eu.id && Date.now() - Date.parse(e.marcado_em) < 864e5 ? `<button class="link" data-vac="desfazer" data-g="${esc(g.k)}">Marquei errado</button>` : ""}</div>`;
+    ${(s === "entregue" || s === "problema") && e.marcado_por === eu.id && e.retirada_por === eu.id && Date.now() - Date.parse(e.marcado_em) < 864e5 ? `<button class="link" data-vac="desfazer" data-g="${esc(g.k)}">Marquei errado</button>` : ""}</div>`;
 }
 function rotaVendedor(id, c) {
   const ps = c.paradas || [], ab = ps.filter(ABERTA).length, prox = c.saiu_em ? ps.findIndex(p => p.status === "pendente") : -1;
@@ -586,27 +599,37 @@ function rotaVendedor(id, c) {
 function acaoVendedor(acao, g) {
   if (!g) return;
   const { c, l } = g, varias = l.length > 1;
-  const tit = { retirar: "Retirar com o motorista", entregar: "Entrega ao cliente", desfazer: g.s === "entregue" ? "Corrigir a entrega" : "Desfazer a retirada" }[acao];
-  const txt = { retirar: "Confira a mercadoria antes de confirmar. A partir daí ela fica com você e sai da rota do motorista.", entregar: "Confirme só depois de deixar a mercadoria com o cliente.", desfazer: g.s === "entregue" ? "A entrega volta a ficar como “Comigo, para entregar”." : "Use se a mercadoria voltou para o motorista. A parada volta para a rota dele." }[acao];
+  const tit = { retirar: "Retirar com o motorista", entregar: "Entrega ao cliente", recusa: "Cliente recusou", devolveu: "Devolver a mercadoria", desfazer: g.s !== "comigo" ? "Corrigir o registro" : "Desfazer a retirada" }[acao];
+  const txt = { retirar: "Confira a mercadoria antes de confirmar. A partir daí ela fica com você e sai da rota do motorista.", entregar: "Confirme só depois de deixar a mercadoria com o cliente.", recusa: "Volta a nota inteira. A logística recebe o aviso na hora.", devolveu: "Registre quando a mercadoria sair da sua mão.", desfazer: g.s !== "comigo" ? "A entrega volta a ficar como “Comigo, para entregar”." : "Use se a mercadoria voltou para o motorista. A parada volta para a rota dele." }[acao];
   abrirModal(`<h2>${tit}</h2><p><b>${esc(c.nome || "")}</b><br><span class="pequeno">${esc(enderecoTexto(c))}</span></p><p>${txt}</p>
     <form id="f-vd">${l.map(e => `<fieldset class="devol"><legend>${varias ? `<label class="chk" style="margin:0"><input type="checkbox" data-nv="${e.id}" checked> ` : ""}${e.empresas?.sigla ? esc(e.empresas.sigla) + " " : ""}${esc(docEnt(e))}${varias ? "</label>" : ""}</legend>
       ${acao === "retirar" && !e.nota_k2 ? `<p class="pequeno alerta"><b>Ainda sem nota.</b> Confira com a logística antes de levar.</p>` : ""}
       ${(e.entrega_itens || []).sort((a, b) => a.n_item - b.n_item).map(it => `<div class="dv-linha"><span>${esc(it.descricao)}</span><b style="white-space:nowrap;flex:none">${esc(qtdTxt(Number(it.quantidade || 0), it.unidade))}</b></div>`).join("") || `<p class="pequeno">Sem a lista de itens.</p>`}</fieldset>`).join("")}
     ${acao === "entregar" ? `<label for="vd-rec">Quem recebeu (opcional)</label><input id="vd-rec" maxlength="80" autocomplete="off">` : ""}
+    ${acao === "recusa" ? `<label for="vd-mot">Motivo</label><select id="vd-mot" required><option value="">Escolha…</option>${motivos.map(m => `<option value="${m.id}">${esc(m.descricao)}</option>`).join("")}</select>
+      <label for="vd-obs">Observação</label><textarea id="vd-obs"></textarea>
+      <label for="vd-foto">Foto <span id="vd-fobr">(opcional)</span></label><input id="vd-foto" type="file" accept="image/*" capture="environment"><div class="prev" id="vd-prev"></div>` : ""}
+    ${acao === "recusa" || acao === "devolveu" ? `<fieldset class="devol"><legend>Com quem ficou a mercadoria?</legend>${[["vendedor", "Comigo, vou devolver depois"], ["motorista", "Devolvi ao motorista"], ["empresa", "Deixei na empresa"]].filter(([k]) => acao === "recusa" || k !== "vendedor").map(([k, n]) => `<label class="chk"><input type="radio" name="vd-com" value="${k}" required> ${n}</label>`).join("")}</fieldset>` : ""}
     <p class="erro" id="vd-msg" role="alert"></p>
-    <div class="fila"><button class="bt sec" type="button" id="vd-c">Cancelar</button><button class="bt ${acao === "entregar" ? "ok" : ""}">${{ retirar: "Confirmar retirada", entregar: "Confirmar entrega", desfazer: "Desfazer" }[acao]}</button></div></form>`);
+    <div class="fila"><button class="bt sec" type="button" id="vd-c">Cancelar</button><button class="bt ${{ entregar: "ok", recusa: "nao" }[acao] || ""}">${{ retirar: "Confirmar retirada", entregar: "Confirmar entrega", recusa: "Registrar recusa", devolveu: "Confirmar devolução", desfazer: "Desfazer" }[acao]}</button></div></form>`);
   $("#vd-c").addEventListener("click", fecharModal);
+  let foto = null; const exige = () => !!motivos.find(m => m.id === Number($("#vd-mot")?.value))?.exige_foto;
+  $("#vd-mot")?.addEventListener("change", () => $("#vd-fobr").textContent = exige() ? "(obrigatória para este motivo)" : "(opcional)");
+  $("#vd-foto")?.addEventListener("change", async ev => { const a = ev.target.files[0]; foto = null; $("#vd-prev").textContent = a ? "Preparando a foto…" : ""; if (!a) return;
+    try { foto = await reduzirFoto(a); if ($("#vd-prev")) $("#vd-prev").innerHTML = `<img alt="Foto anexada" src="${foto}">`; } catch { if ($("#vd-prev")) $("#vd-prev").textContent = "Não consegui ler esta foto. Tire outra."; } });
   $("#f-vd").addEventListener("submit", async ev => { ev.preventDefault();
     const ids = varias ? [...document.querySelectorAll("#f-vd [data-nv]")].filter(x => x.checked).map(x => Number(x.dataset.nv)) : [l[0].id];
     if (!ids.length) { $("#vd-msg").textContent = "Marque pelo menos uma nota."; return; }
+    if (exige() && !foto) { $("#vd-msg").textContent = "Esse motivo pede uma foto do local."; return; }
     const b = ev.submitter || $("#f-vd .bt:last-child"); b.disabled = true; b.textContent = "Salvando…";
-    const item = { tipo: "vendedor_" + acao, por: eu.id, ids, em: new Date().toISOString(), recebeu: $("#vd-rec")?.value.trim() || null };
+    const item = { tipo: "vendedor_" + acao, por: eu.id, ids, em: new Date().toISOString(), recebeu: $("#vd-rec")?.value.trim() || null,
+      ...(acao === "recusa" ? { motivo_id: Number($("#vd-mot").value), obs: $("#vd-obs").value.trim() || null, foto } : {}), com: document.querySelector("#f-vd [name=vd-com]:checked")?.value || null };
     const f = lerFila(); f.push(item); gravarFila(f); recusada = null;
     const naFila = () => lerFila().some(x => x.por === eu.id && x.em === item.em);
     await enviarFila(true); if (naFila()) await enviarFila(true); // a primeira pode ter pegado um envio que já estava em curso
     fecharModal();
     if (naFila()) toast("Sem sinal: ficou guardado neste aparelho e vai ser enviado sozinho.", 6000);
-    else if (recusada?.em !== item.em) toast({ retirar: "Retirada registrada. A mercadoria está com você.", entregar: "Entrega registrada.", desfazer: "Desfeito." }[acao]);
+    else if (recusada?.em !== item.em) toast({ retirar: "Retirada registrada. A mercadoria está com você.", entregar: "Entrega registrada.", recusa: "Recusa registrada. A logística foi avisada.", devolveu: "Devolução registrada.", desfazer: "Desfeito." }[acao]);
     desenhar(); });
 }
 setInterval(() => { if (eu?.papel === "vendedor" && aba === "hoje" && $("#modal").hidden && !document.hidden) desenhar(); }, 30000);
@@ -661,7 +684,7 @@ async function detalheEntrega(e, NOME_SIT) {
     <p class="pequeno">${esc(enderecoTexto(c))}${c.cnpj ? " · " + esc(c.cnpj) : ""}</p>
     <p><span class="selo ${e.sit}">${NOME_SIT[e.sit]}</span> ${esc(e.empresas?.nome || "")} · ${esc(docEnt(e))} · ${brl(e.valor)}</p>
     <p class="pequeno">${e.emissao ? "Emitida " + dataBR(e.emissao) : "Pedido de " + dataBR(diaDoc(e)) + ", ainda sem nota"} · ${e.carga_id ? `viagem ${dataBR(e.cargas?.data)}` : "aguardando carga"}${e.marcado_em ? ` · marcado ${horaBR(e.marcado_em)}` : ""}</p>
-    ${e.motivos || e.observacao ? `<p>Motivo: <b>${esc(e.motivos?.descricao || "não informado")}</b>${e.observacao ? `<br>${esc(e.observacao)}` : ""}</p>` : ""}
+    ${e.motivos || e.observacao ? `<p>Motivo: <b>${esc(e.motivos?.descricao || "não informado")}</b>${e.observacao ? `<br>${esc(e.observacao)}` : ""}${e.devolucao_com ? `<br><b>${esc(devolucaoCom(e))}</b>` : ""}</p>` : ""}
     ${e.devolucao?.length ? `<h3>O que voltou</h3><div class="scroll"><table><thead><tr><th>Produto</th><th class="v">Na nota</th><th class="v">Voltou</th><th class="v">Kg</th></tr></thead><tbody>${e.devolucao.map(x => `<tr><td>${esc(x.descricao || x.codigo)}</td><td class="v">${esc(qtdTxt(Number(x.qtd_nota), x.unidade))}</td><td class="v">${esc(qtdTxt(Number(x.qtd), x.unidade))}</td><td class="v">${x.kg == null ? "—" : num(x.kg, 1)}</td></tr>`).join("")}<tr><td colspan="3"><b>Total</b></td><td class="v"><b>${num(somaDev(e.devolucao), 1)}</b></td></tr></tbody></table></div>` : ""}
     ${foto ? `<img alt="Foto do local" style="width:100%;border-radius:12px" src="${foto}">` : ""}
     ${evs?.length ? `<h3>Histórico</h3><p class="pequeno">${evs.map(v => `${horaBR(v.marcado_em)}: <b>${NOME_STATUS[v.status] || NOME_EVENTO[v.status] || v.status}</b>${v.motivo_id ? " · " + esc(nomeMot(v.motivo_id)) : ""}${v.observacao ? " · " + esc(v.observacao) : ""}${v.peso_devolvido_kg != null ? " · voltaram " + num(Number(v.peso_devolvido_kg), 1) + " kg" : ""}${v.latitude ? ` · <a href="https://www.google.com/maps?q=${v.latitude},${v.longitude}" target="_blank" rel="noopener">local</a>` : ""}`).join("<br>")}</p>` : ""}
@@ -709,7 +732,7 @@ async function telaPainel() {
     ${Object.keys(motivosCont).length ? `<h2>Motivos</h2>${Object.entries(motivosCont).sort((a, b) => b[1] - a[1]).map(([m, n]) => `<div class="fila"><span style="flex:2">${esc(m)}</span><span style="flex:3"><span class="barra" style="display:block"><i style="width:${n / Math.max(...Object.values(motivosCont)) * 100}%;background:var(--nao)"></i></span></span><b style="flex:0 0 30px">${n}</b></div>`).join("")}` : ""}
     <h2>Não entregues e parciais</h2>
     <div class="scroll"><table><thead><tr><th>Quando</th><th>Cliente</th><th>NF</th><th>Motivo</th><th class="esconde-cel">Vendedor agiu?</th><th class="v">Valor</th></tr></thead><tbody>
-    ${falhas.map(e => { const ac = (acoes || []).filter(a => a.entrega_id === e.id); return `<tr><td>${horaBR(e.marcado_em)}</td><td>${esc(e.clientes?.nome)}<div class="pequeno">${esc(e.empresas?.nome)} · ${esc(e.clientes?.cidade || "")}</div></td><td>${esc(docCurto(e))}</td><td><span class="selo ${e.status}">${NOME_STATUS[e.status]}</span><div class="pequeno">${esc(e.motivos?.descricao || "")}${e.observacao ? " · " + esc(e.observacao) : ""}${e.devolucao?.length ? "<br>" + esc(textoDevolucao(e, true)) : ""}</div>${e.foto_path ? `<button class="link" data-foto="${esc(e.foto_path)}">ver foto</button>` : ""}</td><td class="esconde-cel">${ac.length ? ac.map(a => NOME_ACAO[a.tipo] + (a.nova_data ? " " + dataBR(a.nova_data) : "")).join(", ") : `<span class="erro">ainda não</span>`}</td><td class="v">${brl(e.valor)}</td></tr>`; }).join("") || `<tr><td colspan="6" class="vazio">Nenhuma no período.</td></tr>`}
+    ${falhas.map(e => { const ac = (acoes || []).filter(a => a.entrega_id === e.id); return `<tr><td>${horaBR(e.marcado_em)}</td><td>${esc(e.clientes?.nome)}<div class="pequeno">${esc(e.empresas?.nome)} · ${esc(e.clientes?.cidade || "")}</div></td><td>${esc(docCurto(e))}</td><td><span class="selo ${e.status}">${NOME_STATUS[e.status]}</span><div class="pequeno">${esc(e.motivos?.descricao || "")}${e.observacao ? " · " + esc(e.observacao) : ""}${e.devolucao?.length ? "<br>" + esc(textoDevolucao(e, true)) : ""}${e.devolucao_com ? "<br><b>" + esc(devolucaoCom(e)) + "</b>" : ""}</div>${e.foto_path ? `<button class="link" data-foto="${esc(e.foto_path)}">ver foto</button>` : ""}</td><td class="esconde-cel">${ac.length ? ac.map(a => NOME_ACAO[a.tipo] + (a.nova_data ? " " + dataBR(a.nova_data) : "")).join(", ") : `<span class="erro">ainda não</span>`}</td><td class="v">${brl(e.valor)}</td></tr>`; }).join("") || `<tr><td colspan="6" class="vazio">Nenhuma no período.</td></tr>`}
     </tbody></table></div>`;
   const mud = (k, v) => { st[k] = v; if (k === "uf") st.cidade = ""; desenhar(); };
   $("#p-de").addEventListener("change", e => mud("de", e.target.value));
