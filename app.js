@@ -265,7 +265,7 @@ async function telaRota() {
   const mapa = CONFIG.mapa && saida && !chegou && !fechada && carregarMapa().then(m => { if (aba === "rota" && telaRota.sel === sel.id && $("#paradas") && !$("#gps-cartao")) m.motorista({ carga: sel.id, saida, rota: sel.regiao || "" }); }).catch(e => console.warn(e));
   const de = telaRota.marcou; telaRota.marcou = null;
   if (de || (primeira && saida && feitas + voltar)) { // marcou uma parada, ou reabriu o app no meio da rota: para na próxima entrega
-    const ir = () => irParaProxima(paradas, de); ir();
+    const ir = () => tp && TP.fora() ? TP.mostrar() : irParaProxima(paradas, de); ir();
     const y = scrollY; if (mapa) mapa.then(() => { if (vez === telaRota.vez && Math.abs(scrollY - y) < 5) ir(); }); // o cartão da localização entra depois e empurra a lista
   }
   $("#sel-carga")?.addEventListener("change", e => { telaRota.sel = Number(e.target.value); desenhar(); });
@@ -525,6 +525,8 @@ const TP = {
   // o último registro sem fim; um registro posterior já mostra que o anterior acabou, mesmo sem hora
   aberta() { const r = TP.regs[TP.regs.length - 1]; if (!r) return null; const t = Date.parse(r.inicio);
     return r.tipo === "cliente" ? (TP.marca(r) ? null : r) : r.fim || TP.paradas.some(p => p.entregas.some(e => e.marcado_em && Date.parse(e.marcado_em) > t)) ? null : r; },
+  fora: () => { const a = TP.aberta(); return !!a && a.tipo !== "cliente"; },
+  mostrar() { const el = $("#outra-parada"); if (el) scrollTo(0, el.getBoundingClientRect().top + scrollY - ($("header")?.offsetHeight || 0) - 8); }, // o botão de voltar e a pergunta ficam no alto da lista
   doCliente(p) { const a = TP.aberta(); return a?.tipo === "cliente" && p.entregas.some(e => a.entregas.includes(e.id)) ? a : null; },
   linhaCliente(p, i) {
     const a = TP.doCliente(p);
@@ -539,7 +541,7 @@ const TP = {
     if (d.carga !== TP.carga || TP.aberta()) return TP.limparPergunta();
     const ult = Math.max(Date.parse(TP.saida), ...TP.regs.flatMap(r => [Date.parse(r.fim || r.inicio), TP.marca(r)]), ...TP.paradas.flatMap(p => p.entregas).map(e => Date.parse(e.marcado_em) || 0)), desde = Math.max(ult, d.desde);
     if (Date.now() - desde < CONFIG.tempos.perguntar * 60000 || desde <= Number(localStorage.getItem("parada_vista_v1:" + eu.id) || 0)) return TP.limparPergunta();
-    if (TP.pergunta === desde) return; TP.pergunta = desde; TP.pintar(); toast("O veículo está parado há um tempo. Qual o motivo?", 6000); navigator.vibrate?.(300);
+    if (TP.pergunta === desde) return; TP.pergunta = desde; TP.pintar(); if ($("#modal").hidden) TP.mostrar(); toast("O veículo está parado há um tempo. Qual o motivo?", 6000); navigator.vibrate?.(300);
   },
   limparPergunta() { if (TP.pergunta) { TP.pergunta = null; TP.pintar(); } },
   pintar() {
