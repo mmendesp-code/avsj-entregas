@@ -150,3 +150,11 @@ fieldset.devol legend{font-weight:600;padding:0 4px}
 #tvmapa footer{margin-top:auto;padding-top:14px;display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center;color:#c5bbb7;font-size:clamp(14px,1.05vw,24px)}
 #tvmapa footer button{font:inherit;cursor:pointer;background:none;border:1px solid #8d827e;border-radius:10px;min-height:44px;padding:6px 12px;color:#fff}
 @media(max-width:700px){#tvmapa{grid-template-columns:1fr;grid-template-rows:55vh auto;height:auto}#tvmapa aside{border-left:0}}
+/* Vendedor: acompanhar, retirar e entregar */
+.largo main{max-width:1500px}
+.selo.com_vendedor{background:#6a4a9c;color:#fff}.parada.com_vendedor,.cartao.ent.com_vendedor{border-left-color:#6a4a9c}
+#vd .cartao.ent{margin:0;border-left-width:6px}#vd .cartao h3{margin:0;font-size:18px}#vd .cartao p{margin:6px 0}#vd .notas .link{padding:4px 8px 4px 0;min-height:32px}
+#vd .cartao>.bt{width:100%}#vd aside summary{cursor:pointer}#vd aside summary .pequeno{display:block}
+.vd-rota{list-style:none;margin:8px 0 0;padding:0;counter-reset:p}.vd-rota li{counter-increment:p;display:grid;grid-template-columns:1.8em 1fr auto;gap:6px;align-items:start;padding:8px 0;border-top:1px solid var(--linha);line-height:1.3}
+.vd-rota li::before{content:counter(p);font-weight:700;color:var(--mut)}.vd-rota li.minha{background:var(--marca2);margin:0 -8px;padding:8px}
+@media(min-width:1000px){.vd-corpo{display:grid;grid-template-columns:1fr 380px;gap:24px;align-items:start}.vd-corpo:not(:has(aside)){grid-template-columns:1fr}}
