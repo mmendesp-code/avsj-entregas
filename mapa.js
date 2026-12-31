@@ -17,9 +17,11 @@ window.criarMapa = ({ sb, $, esc, tela, toast, comPrazo, eu, aba, raiz, treino }
   }
 
   // ---------- Celular do motorista ----------
-  const G = { carga: null, saida: null, rota: "", relogio: null, vigia: null, trava: null, ultimo: null, mandado: null, enviando: false, erro: "", sim: false, simIni: 0, em: null };
-  const K = () => "gps_v1:" + eu().id, KF = () => "gps_fila_v1:" + eu().id;
-  const estado = () => ler(K(), {}); // { aceito, carga, fim: { cargaId: hora } }
+  const G = { carga: null, saida: null, rota: "", relogio: null, vigia: null, trava: null, ultimo: null, mandado: null, enviando: false, erro: "", sim: false, simIni: 0, em: null, falta: "" };
+  const K = () => "gps_v1:" + eu().id, KF = () => "gps_fila_v1:" + eu().id, KA = () => "gps_aceite_v1:" + eu().id; // KA: quando a pessoa leu o aviso neste celular (vale para as próximas saídas)
+  const aceitou = () => !!ler(KA(), null);
+  const IPHONE = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const estado = () => ler(K(), {}); // { carga, sim, fim: { cargaId: hora } }
   const vencida = () => Date.now() > new Date(G.saida).getTime() + HORAS * 3600e3;
   async function travar() { try { if (!G.trava || G.trava.released) G.trava = await navigator.wakeLock?.request("screen"); } catch {} }
   function desligar() {
@@ -27,12 +29,13 @@ window.criarMapa = ({ sb, $, esc, tela, toast, comPrazo, eu, aba, raiz, treino }
     G.trava?.release?.().catch(() => {}); Object.assign(G, { vigia: null, relogio: null, trava: null, ultimo: null, mandado: null, sim: false });
   }
   function ligar(sim) {
-    desligar(); G.sim = !!sim; G.erro = ""; travar();
+    desligar(); G.sim = !!sim; G.erro = G.falta = ""; travar();
     if (sim) { G.simIni = Date.now(); rotasSim().then(r => { G.pts = r[G.rota] || Object.values(r)[0]; bater(); }).catch(() => { G.erro = "Não baixou o percurso simulado."; pintarCartao(); }); }
     else if (!navigator.geolocation) G.erro = "Este celular não informa a localização.";
-    else G.vigia = navigator.geolocation.watchPosition(p => { G.erro = ""; const primeiro = !G.ultimo;
+    else G.vigia = navigator.geolocation.watchPosition(p => { G.erro = G.falta = ""; const primeiro = !G.ultimo;
         G.ultimo = { lat: p.coords.latitude, lng: p.coords.longitude, prec: Math.round(p.coords.accuracy), vel: p.coords.speed, em: Date.now() }; if (primeiro) bater(); },
-      e => { G.erro = e.code === 1 ? "A localização está bloqueada para este site. Libere em Configurações do navegador, Permissões, Localização." : "Procurando o sinal do GPS…"; pintarCartao(); },
+      e => { G.falta = e.code === 1 ? "bloqueada" : e.code === 2 ? "desligada" : "";
+        G.erro = e.code === 1 ? "A localização está bloqueada." : e.code === 2 ? "O celular não está informando a localização." : "Procurando o sinal do GPS…"; pintarCartao(); },
       { enableHighAccuracy: true, maximumAge: 10000, timeout: 60000 });
     G.relogio = setInterval(bater, (sim ? 10 : SEG_ENVIO) * 1000);
   }
@@ -71,18 +74,25 @@ window.criarMapa = ({ sb, $, esc, tela, toast, comPrazo, eu, aba, raiz, treino }
     G.em = Date.now();
     if (data && !data.ligado && c === G.carga) { const e = estado(); (e.fim ||= {})[c] ||= new Date().toISOString(); guardar(K(), e); desligar(); }
   }
+  const COMO = { bloqueada: IPHONE ? "No iPhone: toque no ícone ao lado do endereço, depois nos ajustes do site, e ponha Localização em Permitir. Se não aparecer, veja em Ajustes, Privacidade, Serviços de Localização." : "Toque no ícone ao lado do endereço do site, depois em Permissões, e permita a Localização.",
+    desligada: "Confira se a Localização (GPS) está ligada nos ajustes rápidos do celular." };
   function pintarCartao() {
     const d = $("#gps-cartao"); if (!d || !eu()) return;
     const e = estado(), ligado = G.relogio != null, fila = ler(KF(), []).length;
     if (e.fim?.[G.carga] || vencida()) { d.innerHTML = `<p class="pequeno">Localização <b>desligada</b>: rota encerrada.${fila ? " Faltam posições para enviar; elas vão quando houver sinal." : ""}</p>`; return; }
     d.className = "cartao";
-    if (!ligado) { d.innerHTML = `<h3 style="margin-top:0">Localização durante a rota</h3>
-      <p class="pequeno">Se você ligar, a empresa vê no mapa onde o <b>veículo</b> está, para organizar as entregas. Vale só desta saída até você tocar em <b>Cheguei na empresa</b> (ou no máximo ${HORAS} horas). As posições são apagadas depois de 24 horas. As entregas funcionam do mesmo jeito se você não ligar.</p>
+    if (!ligado && !aceitou()) { d.innerHTML = `<h3 style="margin-top:0">Localização durante a rota</h3>
+      <p class="pequeno">Se você ligar, a empresa vê no mapa onde o <b>veículo</b> está, para organizar as entregas. Vale só entre a saída da empresa e o toque em <b>Cheguei na empresa</b> (ou no máximo ${HORAS} horas). As posições são apagadas depois de 24 horas. Este aviso aparece só na primeira vez: nas próximas saídas, a localização liga sozinha neste celular. As entregas funcionam do mesmo jeito se você não ligar.</p>
       <div class="fila"><button class="bt" id="gps-liga">Entendi, ligar localização</button>${treino ? `<button class="bt sec" id="gps-sim">Treino: fingir que estou rodando</button>` : ""}</div>`;
-    } else { d.innerHTML = `<p style="margin-top:0">${G.erro ? `<b class="erro">${esc(G.erro)}</b>` : `<b>Localização ligada${G.sim ? " (percurso de treino)" : ""}.</b> ${G.em ? "Última enviada às " + new Date(G.em).toLocaleTimeString("pt-BR") + "." : "Procurando o sinal do GPS…"}`}${!navigator.onLine ? ` <b>Sem internet:</b> ${fila} posição(ões) guardada(s).` : ""}</p>
+    } else if (G.falta) { d.innerHTML = `<p style="margin-top:0"><b class="erro">${esc(G.erro)}</b> A empresa não está vendo o veículo no mapa.</p><p class="pequeno">${COMO[G.falta]}</p>
+      <div class="fila"><button class="bt" id="gps-denovo">Já liguei, conferir de novo</button><button class="bt sec" id="gps-fim">Cheguei na empresa (desligar)</button></div>`;
+    } else { d.innerHTML = `<p style="margin-top:0">${G.erro ? `<b>${esc(G.erro)}</b>` : `<b>Localização ligada${G.sim ? " (percurso de treino)" : ""}.</b> ${G.em ? "Última enviada às " + new Date(G.em).toLocaleTimeString("pt-BR") + "." : "Procurando o sinal do GPS…"}`}${!navigator.onLine ? ` <b>Sem internet:</b> ${fila} posição(ões) guardada(s).` : ""}</p>
       <p class="pequeno">Deixe esta tela aberta e o celular no carregador. Com a tela apagada ou outro app na frente, o celular para de informar a posição; ela volta quando você abrir aqui.</p>
-      <button class="bt sec" id="gps-fim">Cheguei na empresa (desligar)</button>`; }
-    const aceitar = sim => { const x = estado(); x.aceito = new Date().toISOString(); x.carga = G.carga; x.sim = sim; guardar(K(), x); ligar(sim); pintarCartao(); };
+      <button class="bt sec" id="gps-fim">Cheguei na empresa (desligar)</button>
+      <p class="pequeno" style="margin-bottom:0"><button class="link" id="gps-recusa">Não ligar mais sozinho neste celular</button>${treino && !G.sim ? ` · <button class="link" id="gps-sim">Treino: fingir que estou rodando</button>` : ""}</p>`; }
+    const aceitar = sim => { if (!aceitou()) guardar(KA(), new Date().toISOString()); const x = estado(); x.carga = G.carga; x.sim = sim; guardar(K(), x); ligar(sim); pintarCartao(); };
+    $("#gps-denovo")?.addEventListener("click", () => { ligar(false); pintarCartao(); });
+    $("#gps-recusa")?.addEventListener("click", () => { try { localStorage.removeItem(KA()); } catch {} desligar(); pintarCartao(); toast("Localização desligada. O aviso volta a aparecer em cada saída."); });
     $("#gps-liga")?.addEventListener("click", () => aceitar(false));
     $("#gps-sim")?.addEventListener("click", () => aceitar(true));
     $("#gps-fim")?.addEventListener("click", () => { if (!confirm("Encerrar a rota e desligar a localização?")) return;
@@ -94,12 +104,13 @@ window.criarMapa = ({ sb, $, esc, tela, toast, comPrazo, eu, aba, raiz, treino }
     if (G.relogio != null && carga !== G.carga && passou) { d.innerHTML = `<p class="pequeno">Localização <b>desligada</b> nesta rota, que já foi encerrada.</p>`; d.id = ""; return; } // só olhou uma rota antiga: a de hoje segue ligada
     if (G.carga !== carga) desligar();
     Object.assign(G, { carga, saida, rota });
-    const e = estado(); // a tela recarregou no meio da rota: religa sozinho, porque ele já aceitou nesta saída
-    if (G.relogio == null && e.carga === carga && !e.fim?.[carga] && !vencida()) ligar(e.sim);
+    const e = estado(); // já leu o aviso neste celular: liga sozinho a cada saída, e religa se a tela recarregar no meio da rota
+    if (G.relogio == null && aceitou() && !e.fim?.[carga] && !vencida()) ligar(e.carga === carga && e.sim);
     pintarCartao(); if (ler(KF(), []).length || Object.keys(e.encerrar || {}).length) enviar();
   }
   addEventListener("online", () => { if (eu()?.papel === "motorista") enviar(); });
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && G.relogio != null) { travar(); bater(); } });
+  document.addEventListener("visibilitychange", () => { if (document.hidden || G.relogio == null) return; if (G.falta) { ligar(false); pintarCartao(); } else { travar(); bater(); } }); // voltou dos ajustes do celular: confere de novo
+  navigator.permissions?.query({ name: "geolocation" }).then(p => p.onchange = () => { if (eu()?.papel === "motorista" && G.relogio != null && !G.sim) { ligar(false); pintarCartao(); } }).catch(() => {});
   // sem carga aberta na tela (ou depois de encerrar), ainda termina de mandar o que ficou guardado
   setInterval(() => { if (eu()?.papel === "motorista" && G.relogio == null && (ler(KF(), []).length || Object.keys(estado().encerrar || {}).length)) enviar(); }, 60000);
 

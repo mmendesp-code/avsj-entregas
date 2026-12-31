@@ -57,7 +57,7 @@ async function abrirApp() {
   const RODADA = "treino-rodada:" + papel;
   const conferir = async () => { try { const { data } = await cli.rpc("treino_estado"); if (!data) return false;
       const antes = ler.call(L, RODADA); gravar.call(L, RODADA, String(data.rodada)); if (antes == null || antes === String(data.rodada)) return false;
-      for (const k of Object.keys(L)) if (k.startsWith(P) && !k.includes("treino-auth-")) apagar.call(L, k);
+      for (const k of Object.keys(L)) if (k.startsWith(P) && !k.includes("treino-auth-") && !k.includes("gps_aceite_")) apagar.call(L, k);
       return true; } catch { return false; } };
   await Promise.race([conferir(), new Promise(r => setTimeout(r, 4000))]);
   setInterval(async () => { if (navigator.onLine && await conferir()) location.reload(); }, 10000);
@@ -126,11 +126,11 @@ function pintarPainel(cli, est) {
     </ol></details>
     <details class="cartao"><summary><b>Parte 3: mapa dos entregadores</b></summary><p class="pequeno">Precisa da carga de Cruzeiro pronta (parte 2). Os outros três veículos andam sozinhos, 4 vezes mais rápido que o normal, marcados como “simulado”.</p><ol>
       ${passo("Notebook", "Abra a <b>TV do mapa</b> e arraste para a tela extra.", "aparecem VEL, SOL e MAR andando.")}
-      ${passo("Celular", "No <b>Motorista</b>, toque em <b>Saí da empresa</b> e em <b>Entendi, ligar localização</b>. Permita a localização.", "em até 30 segundos o TRA aparece no mapa, onde você está.")}
+      ${passo("Celular", "No <b>Motorista</b>, toque em <b>Saí da empresa</b>. Só na primeira vez, toque também em <b>Entendi, ligar localização</b> e permita a localização.", "em até 30 segundos o TRA aparece no mapa, onde você está.")}
       ${passo("Celular", "Apague a tela, ou abra o Waze, por 6 minutos.", "a TV mostra o TRA em cinza, “sem sinal desde” a hora em que parou. Ao reabrir o app, volta sozinho.")}
       ${passo("Celular", "Se puder, dê uma volta com o app aberto na tela.", "o rastro amarelo acompanha o caminho.")}
       ${passo("Celular", "Toque em <b>Cheguei na empresa</b>.", "o TRA sai do mapa e o celular para de enviar.")}
-    </ol><p class="pequeno">Para ver o TRA rodar sem sair de casa: zere, saia de novo e escolha “Treino: fingir que estou rodando”.</p></details>
+    </ol><p class="pequeno">Para ver o TRA rodar sem sair de casa: zere, saia de novo e toque em “Treino: fingir que estou rodando”.</p></details>
     <details class="cartao"><summary><b>Parte 4: vendedor</b></summary><p class="pequeno">Precisa da carga de Cruzeiro pronta e com paradas ainda não marcadas: use “Zerar e pular para a entrega”. A Malu atende o Bar Vesuvio, a Lanchonete Pedro Bala e a Pizzaria Vadinho nessa rota.</p><ol>
       ${passo("Notebook", "Abra o <b>Vendedor</b> neste computador, ou leia o QR dele em outro celular.", "aparecem só os clientes da Malu. Em Rota do motorista, a rota de Cruzeiro mostra as 6 paradas; as dos outros vendedores vêm só com cliente, cidade e situação.")}
       ${passo("Celular", "No <b>Motorista</b>, toque em <b>Saí da empresa</b> e marque a primeira parada como Entregue.", "em até 30 segundos o Vendedor mostra a saída e quantas paradas faltam antes de cada cliente.")}
