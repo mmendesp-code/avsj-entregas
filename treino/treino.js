@@ -126,13 +126,13 @@ function pintarPainel(cli, est) {
       ${passo("Celular", "Mude a ordem de uma parada e toque em <b>Saí da empresa</b>.", "no Gerente, em Romaneio, escolha a carga de Cruzeiro: ela mostra a hora da saída.")}
       ${passo("Celular", "Marque a primeira parada como <b>Entregue</b>.", "a barra da rota anda.")}
       ${passo("Celular", "Na segunda, toque em <b>Não entregue</b>, motivo “Estabelecimento fechado”.", "o app exige foto. Depois de salvar, o Gerente recebe o aviso, com a foto, em Avisos.")}
-      ${passo("Celular", "Na terceira, toque em <b>Entregou só uma parte?</b> e informe o que voltou.", "o Gerente vê o produto e os quilos que voltaram.")}
+      ${passo("Celular", "Na terceira, toque em <b>Entregou só uma parte?</b>, escolha o motivo <b>Fora do horário de recebimento</b> e informe o que voltou.", "o Gerente vê o produto e os quilos que voltaram.")}
       ${passo("Celular", "Ligue o modo avião e marque a quarta como <b>Entregue</b>. Depois desligue o modo avião.", "fica “aguardando sinal” e é enviada sozinha quando o sinal volta.")}
       ${passo("Celular", "Na quinta, toque em <b>Retornar</b> e, depois, em Entregue.", "a parada continua na rota até ser resolvida.")}
       ${passo("Notebook", "No Gerente, toque em <b>Painel</b>. Ele só se atualiza quando você toca de novo.", "percentual entregue, o que não foi entregue e os motivos.")}
       ${passo("Celular", "No Motorista, deixe a última parada sem marcar e toque em <b>Cheguei na empresa</b>.", "o app avisa que falta uma parada e registra a hora da chegada.")}
       ${passo("Celular", "No <b>Conferente</b>, abra <b>Volta</b>. Confira a nota não entregue e a parcial: mude uma quantidade, como se tivesse voltado menos.", "a diferença entre o que o motorista informou e o que voltou aparece em vermelho.")}
-      ${passo("Notebook", "No Gerente, em <b>Volta</b>, marque a parada esquecida como <b>Foi entregue</b>. Escolha <b>Entregar de novo</b> para uma nota e <b>Devolver</b> para a outra. Depois toque em <b>Fechar a viagem</b>.", "a primeira volta para Montar carga com a etiqueta “entregar de novo”. A outra fica em “Para acertar no K2” até você marcar. O botão de fechar só libera quando toda nota tem destino.")}
+      ${passo("Notebook", "No Gerente, em <b>Volta</b>, marque a parada esquecida como <b>Foi entregue</b>. A sobra da entrega parcial já terá voltado sozinha para a fila. Para a nota não entregue, escolha <b>Devolver</b>. Depois toque em <b>Fechar a viagem</b>.", "a sobra aparece em Montar carga com a etiqueta “entregar de novo”. A devolvida fica em “Para acertar no K2” até você marcar. Sobra por recusa, avaria ou temperatura não volta sozinha: espera a sua decisão. O botão de fechar só libera quando toda nota tem destino.")}
     </ol></details>
     <details class="cartao"><summary><b>Parte 3: mapa dos entregadores</b></summary><p class="pequeno">Precisa da carga de Cruzeiro pronta (parte 2). Os outros três veículos andam sozinhos, 4 vezes mais rápido que o normal, marcados como “simulado”.</p><ol>
       ${passo("Notebook", "Abra a <b>TV do mapa</b> e arraste para a tela extra.", "aparecem VEL, SOL e MAR andando.")}
@@ -148,7 +148,8 @@ function pintarPainel(cli, est) {
       ${passo("Vendedor", "Toque em <b>Entreguei ao cliente</b>, escreva quem recebeu e confirme.", "vai para “Entregues hoje”. No Gerente, o Painel conta como entregue.")}
       ${passo("Vendedor", "Retire a <b>LANCHONETE PEDRO BALA</b>, toque em <b>Cliente recusou</b>, escolha o motivo e marque <b>Comigo, vou devolver depois</b>.", "se o motivo pedir, o app exige a foto. O Gerente recebe o aviso e vê que a mercadoria está com a Malu.")}
       ${passo("Vendedor", "Toque em <b>Devolvi a mercadoria</b> e em <b>Devolvi ao motorista</b>.", "no celular do motorista, a parada diz que a mercadoria voltou para ele levar à empresa.")}
-      ${passo("Vendedor", "Retire outro cliente e toque em <b>Desfazer retirada</b>.", "a parada volta para a rota do motorista.")}
+      ${passo("Vendedor", "Retire o <b>BAR VESUVIO</b>, toque em <b>Entregou só uma parte?</b>, informe o que voltou, o motivo e com quem ficou.", "a entrega aparece como Parcial, com o que voltou.")}
+      ${passo("Vendedor", "Na mesma entrega, toque em <b>Marquei errado</b> e depois em <b>Desfazer retirada</b>.", "a parada volta para a rota do motorista.")}
       ${passo("Celular", "No Motorista, marque um cliente da Malu como <b>Não entregue</b>.", "o Vendedor recebe o aviso em Avisos.")}
     </ol></details></div>`;
   $("#faixa-txt").textContent = est.fase === "real" ? "pedidos REAIS, só para teste; nada vai para a operação" : "dados inventados, nada vai para a operação";
