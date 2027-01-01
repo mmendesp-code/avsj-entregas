@@ -122,6 +122,7 @@ window.criarMapa = ({ sb, $, esc, tela, toast, comPrazo, eu, aba, raiz, treino }
   setInterval(() => { if (eu()?.papel === "motorista" && G.relogio == null && (ler(KF(), []).length || Object.keys(estado().encerrar || {}).length)) enviar(); }, 60000);
 
   // ---------- TV do mapa ----------
+  const FALHA = { nao_entregue: "Não entregue", parcial: "Entregou só uma parte", retornar: "Vai tentar de novo" };
   const M = { mapa: null, base: null, marc: new Map(), dados: null, erro: false, mexeu: 0, chave: "", dif: 0, trava: null };
   // Três letras da placa; se duas placas da frota começam igual, entram os dois últimos números (BTZ 39 e BTZ 24)
   function siglas(placas) {
@@ -132,12 +133,12 @@ window.criarMapa = ({ sb, $, esc, tela, toast, comPrazo, eu, aba, raiz, treino }
   const linha = v => { const o = []; let x = 0, y = 0; for (let i = 0; i < v.length; i += 2) o.push([(y += v[i + 1]) / 1e5, (x += v[i]) / 1e5]); return o; };
   const carregar = (tag, at) => new Promise((ok, no) => { const e = Object.assign(document.createElement(tag), at); e.onload = ok; e.onerror = () => no(new Error("Não carregou o mapa")); document.head.append(e); });
   async function tv() {
-    M.mapa?.remove(); M.mapa = null; M.marc.clear(); M.chave = "";
+    M.mapa?.remove(); M.mapa = null; M.marc.clear(); M.chave = ""; M.falhas = null;
     if (!window.L) await Promise.all([carregar("link", { rel: "stylesheet", href: raiz + "mapa/leaflet.css" }), carregar("script", { src: raiz + "mapa/leaflet.js" })]);
     M.base ||= await baixar("mapa/mapa-base.json");
     if (!M.frota) { const { data } = await sb.from("veiculos").select("placa").eq("ativo", true); M.frota = (data || []).map(v => v.placa); }
     if (aba() !== "mapa") return;
-    tela.innerHTML = `<section id="tvmapa"><div id="mapa" aria-label="Mapa da região"></div><aside><h1>Entregas na rua</h1><div id="mapa-l"></div><footer><span id="mapa-h"></span><span><button id="mapa-t">Ver todos</button> <button id="mapa-c">Tela cheia</button></span></footer></aside></section>`;
+    tela.innerHTML = `<section id="tvmapa"><div id="mapa" aria-label="Mapa da região"></div><aside><h1>Entregas na rua</h1><div id="mapa-l"></div><div id="mapa-f"></div><footer><span id="mapa-h"></span><span><button id="mapa-t">Ver todos</button> <button id="mapa-c">Tela cheia</button></span></footer></aside></section>`;
     const alto = () => $("#tvmapa")?.style.setProperty("--topo", $("#tvmapa").getBoundingClientRect().top + scrollY + "px"); alto();
     const m = M.mapa = L.map("mapa", { preferCanvas: true, zoomControl: false, zoomSnap: .25, minZoom: 7, maxZoom: 15, attributionControl: false }).setView([-23.05, -45.4], 9);
     L.control.attribution({ prefix: false, position: "bottomleft" }).addAttribution(esc(M.base.fonte)).addTo(m); L.control.zoom({ position: "bottomright" }).addTo(m);
@@ -197,14 +198,20 @@ window.criarMapa = ({ sb, $, esc, tela, toast, comPrazo, eu, aba, raiz, treino }
       k.setLatLng(ll); if (k._h !== html + cls) { k.setIcon(L.divIcon({ className: cls, html, iconSize: [0, 0] })); k._h = html + cls; }
     }
     for (const [c, k] of M.marc) if (!vivos.has(c)) { k.remove(); M.marc.delete(c); }
+    // entregas que não deram certo: número no mapa (onde foi marcada) igual ao da lista; sem localização, só na lista
+    const fal = M.dados?.falhas || [], chaveF = JSON.stringify(fal);
+    if (chaveF !== M.chaveF || !M.falhas) { M.chaveF = chaveF; M.falhas?.remove(); M.falhas = L.layerGroup().addTo(m);
+      fal.forEach((f, i) => { if (f.lat != null) L.marker([f.lat, f.lng], { interactive: false, zIndexOffset: 500, icon: L.divIcon({ className: "fal " + f.status, html: `<b>${i + 1}</b>`, iconSize: [0, 0] }) }).addTo(M.falhas); }); }
     const ordem = { ok: 0, velho: 1, sem: 2 };
     $("#mapa-l").innerHTML = vs.sort((a, b) => ordem[a.st] - ordem[b.st] || a.placa.localeCompare(b.placa)).map(v => `<div class="vl ${v.st}"><b>${esc(nome(v))}</b><span>${esc(v.rota || "Sem rota")}${v.paradas ? `<em>${v.paradas - v.abertas} de ${v.paradas} paradas</em>` : ""}<small>${!v.pos ? (v.gps ? "esperando a primeira posição" : "localização não ligada no celular") : v.st === "velho" ? `sem sinal desde ${hora(v.pos.em)}, ${cidadePerto(v.pos)}` : cidadePerto(v.pos)}${v.pos?.sim ? " · simulado" : ""}</small></span></div>`).join("") || `<p class="nada">${M.dados ? "Nenhum veículo na rua agora." : "Buscando…"}</p>`;
+    $("#mapa-f").innerHTML = fal.length ? `<h2>Não deram certo (${fal.length})</h2>` + fal.map((f, i) => `<div class="vl falha ${f.status}"><b>${i + 1}</b><span>${esc(f.cliente)}<em>${f.cidade ? esc(f.cidade) + " · " : ""}${FALHA[f.status]}${f.motivo ? ": " + esc(f.motivo) : ""}</em><small>${f.em ? hora(f.em) + " · " : ""}${esc(sg[f.placa] || f.placa.slice(0, 3) || "S/ placa")}${f.lat == null ? " · sem localização" : ""}</small></span></div>`).join("") : "";
     $("#mapa-h").innerHTML = `${hora(agora)}${M.erro ? ` · <b class="erro">Sem conexão. Posições antigas.</b>` : ""}`;
-    const pts = vs.filter(v => v.pos).map(v => [v.pos.lat, v.pos.lng]), chave = [...vivos].join();
+    const pts = [...vs.filter(v => v.pos).map(v => [v.pos.lat, v.pos.lng]), ...fal.filter(f => f.lat != null).map(f => [f.lat, f.lng])], chave = [...vivos].join() + fal.length;
     if (pts.length && Date.now() - M.mexeu > 120000 && (chave !== M.chave || !pts.every(p => m.getBounds().pad(-.03).contains(p)))) { M.chave = chave; m.fitBounds(pts, { padding: [70, 70], maxZoom: 12, animate: false }); }
   }
   setInterval(() => { if (eu() && aba() === "mapa" && !document.hidden) buscar(); }, SEG_TV * 1000);
   setInterval(() => { if (eu() && aba() === "mapa" && !document.hidden && treino) pintar(); }, 3000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden && eu() && aba() === "mapa") { manter(); buscar(); } });
-  return { motorista, encerrar, tv, siglas, desligar };
+  const posicaoSim = () => G.sim && G.ultimo ? { lat: G.ultimo.lat, lng: G.ultimo.lng } : null; // treino: a marcação sai de onde o veículo simulado está
+  return { motorista, encerrar, tv, siglas, desligar, posicaoSim };
 };

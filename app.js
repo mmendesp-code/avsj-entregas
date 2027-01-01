@@ -334,7 +334,8 @@ function cartaoParada(p, i, n, fechada, tp) {
     </div>
     <p class="pequeno" style="margin:6px 0 0"><button class="link" data-acao="parcial" data-i="${i}">Entregou só uma parte?</button></p>`}</div>`;
 }
-function pegarGPS() {
+async function pegarGPS() {
+  const sim = mapaMod && (await mapaMod.catch(() => null))?.posicaoSim?.(); if (sim) return sim;
   return new Promise(r => {
     if (!navigator.geolocation) return r(null);
     navigator.geolocation.getCurrentPosition(p => r({ lat: p.coords.latitude, lng: p.coords.longitude }), () => r(null), { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 });

@@ -53,7 +53,8 @@ begin
   on conflict (carga_id) do update set encerrado_em = coalesce(public.rota_gps.encerrado_em, excluded.encerrado_em);
 end $$;
 
--- O que a TV recebe: placa, rota, progresso e posição. Sem nome de motorista, cliente, valor ou endereço.
+-- O que a TV recebe: placa, rota, progresso e posição, e as entregas que não deram certo (cliente, cidade, motivo e hora).
+-- Sem nome de motorista, valor, endereço nem a observação escrita.
 create or replace function public.posicoes_mapa() returns jsonb
 language plpgsql security definer set search_path to '' as $$
 begin
@@ -68,7 +69,13 @@ begin
       'rastro', (select jsonb_agg(jsonb_build_array(p.lat, p.lng) order by p.em) from public.posicoes p where p.carga_id = c.id and p.em > now() - interval '40 minutes')
     ) order by c.placa)
     from public.cargas c left join public.rotas r on r.id = c.rota_id left join public.rota_gps g on g.carga_id = c.id
-    where c.saiu_em > now() - interval '14 hours' and g.encerrado_em is null), '[]'::jsonb));
+    where c.saiu_em > now() - interval '14 hours' and g.encerrado_em is null), '[]'::jsonb),
+    -- uma linha por cliente; continua depois que o veículo volta, e sai se a nova tentativa der certo
+    'falhas', coalesce((select jsonb_agg(to_jsonb(f) order by f.em desc) from (
+      select distinct on (c.id, coalesce(e.cliente_id, -e.id)) c.id as carga, coalesce(c.placa, '') as placa, coalesce(k.nome, 'Cliente') as cliente, k.cidade, e.status, m.descricao as motivo, e.marcado_em as em, e.latitude as lat, e.longitude as lng
+      from public.cargas c join public.entregas e on e.carga_id = c.id left join public.clientes k on k.id = e.cliente_id left join public.motivos m on m.id = e.motivo_id
+      where c.saiu_em > now() - interval '14 hours' and e.status in ('nao_entregue', 'parcial', 'retornar')
+      order by c.id, coalesce(e.cliente_id, -e.id), array_position(array['nao_entregue', 'parcial', 'retornar'], e.status::text), e.marcado_em desc) f), '[]'::jsonb));
 end $$;
 
 revoke all on function public.posicao_enviar(bigint, jsonb), public.posicao_encerrar(bigint, timestamptz), public.posicoes_mapa() from public, anon;

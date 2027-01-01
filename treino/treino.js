@@ -140,6 +140,7 @@ function pintarPainel(cli, est) {
       ${passo("Celular", "No <b>Motorista</b>, toque em <b>Saí da empresa</b>. Só na primeira vez, toque também em <b>Entendi, ligar localização</b> e permita a localização.", "em até 30 segundos o TRA aparece no mapa, onde você está.")}
       ${passo("Celular", "Apague a tela, ou abra o Waze, por 6 minutos.", "a TV mostra o TRA em cinza, “sem sinal desde” a hora em que parou. Ao reabrir o app, volta sozinho.")}
       ${passo("Celular", "Se puder, dê uma volta com o app aberto na tela.", "o rastro amarelo acompanha o caminho.")}
+      ${passo("Celular", "Marque uma parada como <b>Não entregue</b> e outra como <b>Entregou só uma parte?</b>.", "em até 15 segundos elas aparecem na TV do mapa: um número vermelho onde foram marcadas e, na lista, cliente, cidade, motivo e hora.")}
       ${passo("Celular", "Toque em <b>Cheguei na empresa</b>.", "o TRA sai do mapa, o celular para de enviar e a viagem fica com a hora da chegada.")}
     </ol><p class="pequeno">Para ver o TRA rodar sem sair de casa: zere, saia de novo e toque em “Treino: fingir que estou rodando”.</p></details>
     <details class="cartao"><summary><b>Tempo parado em cada local</b></summary><p class="pequeno">Faça durante a parte 2 ou a 3, com a carga de Cruzeiro na rua. No Gerente, a aba <b>Tempo parado</b> também tem uma viagem de exemplo pronta.</p><ol>
