@@ -15,6 +15,13 @@ Nada é gravado no Velis.
 
 `pdfjs/` é a biblioteca pdfjs-dist 6.5.438, versão legacy (licença Apache 2.0, ver `pdfjs/LICENSE.txt`), baixada só quando o gestor envia um PDF.
 
+## Pode faturar em dois passos
+
+1. **Liberar no K2:** pedidos sem item pesável entram assim que o app lê o Velis; os pesados, ao terminar a pesagem. Não espera a carga. Quem fatura digita no K2, aperta Liberar e marca "Liberado no K2" aqui (`faturar_liberado_k2`). Se quantidade, peso ou complemento mudar depois, o pedido volta com o aviso para acertar no K2.
+2. **Gerar as notas no romaneio do K2:** liberados por carga, com placa e motorista, e a lista do que ainda falta liberar naquela carga.
+
+Precisa de `supabase/migrations/20270101_liberado_k2.sql` nos dois bancos (operação e treino) antes de publicar o `app.js`. A migração só acrescenta: o app anterior continua funcionando com ela.
+
 ## Etapas da carga (só no treino)
 
 Ligam com `etapas: true` em `CONFIG`, junto com `supabase/migrations/20261231_carga_saida_volta.sql`. As duas coisas precisam entrar juntas: com a migração aplicada, a saída só é registrada pela função `carga_sair`, e o app sem a chave recebe erro.
