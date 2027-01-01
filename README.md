@@ -38,3 +38,9 @@ Liga com `mapa` em `CONFIG` (`mapa: { treino: { real: "<placa do celular de verd
 - `mapa.js`: envio do GPS pelo celular do motorista e a TV do mapa. `supabase/sql/mapa_entregadores.sql`: tabelas e funções do banco (`mapa_treino.sql`, só no treino).
 - `mapa/mapa-base.json`: mapa da região desenhado por nós, sem serviço externo. Dados © OpenStreetMap contributors, via Overture Maps (ODbL). `mapa/gerar/` refaz o arquivo (ext.py, ext2.py, build.py, rotas.py, nesta ordem).
 - `mapa/leaflet.js`: Leaflet 1.9.4 (BSD-2, ver `mapa/leaflet-LICENSE.txt`).
+
+## Tempo parado (só no treino)
+
+Liga com `tempos: { perguntar: 15 }` em `CONFIG` (minutos parado sem registro até o app perguntar o motivo). O motorista toca em “Cheguei no cliente” e a marcação da entrega fecha o tempo; fora do cliente, “Outra parada” e “Voltei à rota”; almoço, “Saí para almoçar” e “Voltei do almoço”, sem obrigação. O GPS só confere. O gerente vê na aba “Tempo parado”.
+
+- `supabase/sql/tempo_parado.sql`: tabelas e funções; rodar junto com `mapa_entregadores.sql`, logo depois. Depois de 24 h as posições são apagadas e fica só o resumo das paradas, por `privado.paradas_gps_dias()` dias (prazo provisório).

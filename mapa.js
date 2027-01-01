@@ -18,7 +18,7 @@ window.criarMapa = ({ sb, $, esc, tela, toast, comPrazo, eu, aba, raiz, treino }
 
   // ---------- Celular do motorista ----------
   const G = { carga: null, saida: null, rota: "", relogio: null, vigia: null, trava: null, ultimo: null, mandado: null, enviando: false, erro: "", sim: false, simIni: 0, em: null, falta: "" };
-  const K = () => "gps_v1:" + eu().id, KF = () => "gps_fila_v1:" + eu().id, KA = () => "gps_aceite_v1:" + eu().id; // KA: quando a pessoa leu o aviso neste celular (vale para as próximas saídas)
+  const K = () => "gps_v1:" + eu().id, KF = () => "gps_fila_v1:" + eu().id, KA = () => "gps_aceite_v2:" + eu().id; // KA: quando a pessoa leu o aviso neste celular (vale para as próximas saídas)
   const aceitou = () => !!ler(KA(), null);
   const IPHONE = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   const estado = () => ler(K(), {}); // { carga, sim, fim: { cargaId: hora } }
@@ -49,7 +49,14 @@ window.criarMapa = ({ sb, $, esc, tela, toast, comPrazo, eu, aba, raiz, treino }
       if (f.length > 800) f = f.filter((_, i) => i % 2 || i > f.length - 50); // muito tempo sem sinal: afina o rastro antigo
       guardar(KF(), f); G.mandado = { ...u, guardado: Date.now() };
     }
+    if (u) vigiarParada(u);
     enviar();
+  }
+  // Há quanto tempo o veículo está no mesmo lugar (100 m): quem decide se pergunta o motivo é a tela da rota (CONFIG.tempos)
+  function vigiarParada(u) {
+    const e = estado(); let a = e.lugar; if (u.prec > 300) return;
+    if (!a || a.carga !== G.carga || metros(a, u) > Math.max(100, Math.min(u.prec, 200))) { a = e.lugar = { carga: G.carga, lat: u.lat, lng: u.lng, desde: u.em }; guardar(K(), e); }
+    dispatchEvent(new CustomEvent("gps-parado", { detail: { carga: G.carga, desde: a.desde } }));
   }
   async function enviar() {
     if (G.enviando || !eu() || !navigator.onLine) return pintarCartao();
@@ -82,7 +89,7 @@ window.criarMapa = ({ sb, $, esc, tela, toast, comPrazo, eu, aba, raiz, treino }
     if (e.fim?.[G.carga] || vencida()) { d.innerHTML = `<p class="pequeno">Localização <b>desligada</b>: rota encerrada.${fila ? " Faltam posições para enviar; elas vão quando houver sinal." : ""}</p>`; return; }
     d.className = "cartao"; const fim = CONFIG.etapas ? "" : `<button class="bt sec" id="gps-fim">Cheguei na empresa (desligar)</button>`; // com as etapas, a chegada é um botão da rota
     if (!ligado && !aceitou()) { d.innerHTML = `<h3 style="margin-top:0">Localização durante a rota</h3>
-      <p class="pequeno">Se você ligar, a empresa vê no mapa onde o <b>veículo</b> está, para organizar as entregas. Vale só entre a saída da empresa e o toque em <b>Cheguei na empresa</b> (ou no máximo ${HORAS} horas). As posições são apagadas depois de 24 horas. Este aviso aparece só na primeira vez: nas próximas saídas, a localização liga sozinha neste celular. As entregas funcionam do mesmo jeito se você não ligar.</p>
+      <p class="pequeno">Se você ligar, a empresa vê no mapa onde o <b>veículo</b> está, para organizar as entregas. Vale só entre a saída da empresa e o toque em <b>Cheguei na empresa</b> (ou no máximo ${HORAS} horas). As posições são apagadas em até 24 horas.${CONFIG.tempos ? " Fica guardado por mais tempo só um resumo de onde e por quanto tempo o veículo ficou parado, para conferir com as paradas que você registra." : ""} Este aviso aparece só na primeira vez: nas próximas saídas, a localização liga sozinha neste celular. As entregas funcionam do mesmo jeito se você não ligar.</p>
       <div class="fila"><button class="bt" id="gps-liga">Entendi, ligar localização</button>${treino ? `<button class="bt sec" id="gps-sim">Treino: fingir que estou rodando</button>` : ""}</div>`;
     } else if (G.falta) { d.innerHTML = `<p style="margin-top:0"><b class="erro">${esc(G.erro)}</b> A empresa não está vendo o veículo no mapa.</p><p class="pequeno">${COMO[G.falta]}</p>
       <div class="fila"><button class="bt" id="gps-denovo">Já liguei, conferir de novo</button>${fim}</div>`;
@@ -115,6 +122,7 @@ window.criarMapa = ({ sb, $, esc, tela, toast, comPrazo, eu, aba, raiz, treino }
   setInterval(() => { if (eu()?.papel === "motorista" && G.relogio == null && (ler(KF(), []).length || Object.keys(estado().encerrar || {}).length)) enviar(); }, 60000);
 
   // ---------- TV do mapa ----------
+  const FALHA = { nao_entregue: "Não entregue", parcial: "Entregou só uma parte", retornar: "Vai tentar de novo" };
   const M = { mapa: null, base: null, marc: new Map(), dados: null, erro: false, mexeu: 0, chave: "", dif: 0, trava: null };
   // Três letras da placa; se duas placas da frota começam igual, entram os dois últimos números (BTZ 39 e BTZ 24)
   function siglas(placas) {
@@ -125,12 +133,12 @@ window.criarMapa = ({ sb, $, esc, tela, toast, comPrazo, eu, aba, raiz, treino }
   const linha = v => { const o = []; let x = 0, y = 0; for (let i = 0; i < v.length; i += 2) o.push([(y += v[i + 1]) / 1e5, (x += v[i]) / 1e5]); return o; };
   const carregar = (tag, at) => new Promise((ok, no) => { const e = Object.assign(document.createElement(tag), at); e.onload = ok; e.onerror = () => no(new Error("Não carregou o mapa")); document.head.append(e); });
   async function tv() {
-    M.mapa?.remove(); M.mapa = null; M.marc.clear(); M.chave = "";
+    M.mapa?.remove(); M.mapa = null; M.marc.clear(); M.chave = ""; M.falhas = null;
     if (!window.L) await Promise.all([carregar("link", { rel: "stylesheet", href: raiz + "mapa/leaflet.css" }), carregar("script", { src: raiz + "mapa/leaflet.js" })]);
     M.base ||= await baixar("mapa/mapa-base.json");
     if (!M.frota) { const { data } = await sb.from("veiculos").select("placa").eq("ativo", true); M.frota = (data || []).map(v => v.placa); }
     if (aba() !== "mapa") return;
-    tela.innerHTML = `<section id="tvmapa"><div id="mapa" aria-label="Mapa da região"></div><aside><h1>Entregas na rua</h1><div id="mapa-l"></div><footer><span id="mapa-h"></span><span><button id="mapa-t">Ver todos</button> <button id="mapa-c">Tela cheia</button></span></footer></aside></section>`;
+    tela.innerHTML = `<section id="tvmapa"><div id="mapa" aria-label="Mapa da região"></div><aside><h1>Entregas na rua</h1><div id="mapa-l"></div><div id="mapa-f"></div><footer><span id="mapa-h"></span><span><button id="mapa-t">Ver todos</button> <button id="mapa-c">Tela cheia</button></span></footer></aside></section>`;
     const alto = () => $("#tvmapa")?.style.setProperty("--topo", $("#tvmapa").getBoundingClientRect().top + scrollY + "px"); alto();
     const m = M.mapa = L.map("mapa", { preferCanvas: true, zoomControl: false, zoomSnap: .25, minZoom: 7, maxZoom: 15, attributionControl: false }).setView([-23.05, -45.4], 9);
     L.control.attribution({ prefix: false, position: "bottomleft" }).addAttribution(esc(M.base.fonte)).addTo(m); L.control.zoom({ position: "bottomright" }).addTo(m);
@@ -190,14 +198,20 @@ window.criarMapa = ({ sb, $, esc, tela, toast, comPrazo, eu, aba, raiz, treino }
       k.setLatLng(ll); if (k._h !== html + cls) { k.setIcon(L.divIcon({ className: cls, html, iconSize: [0, 0] })); k._h = html + cls; }
     }
     for (const [c, k] of M.marc) if (!vivos.has(c)) { k.remove(); M.marc.delete(c); }
+    // entregas que não deram certo: número no mapa (onde foi marcada) igual ao da lista; sem localização, só na lista
+    const fal = M.dados?.falhas || [], chaveF = JSON.stringify(fal);
+    if (chaveF !== M.chaveF || !M.falhas) { M.chaveF = chaveF; M.falhas?.remove(); M.falhas = L.layerGroup().addTo(m);
+      fal.forEach((f, i) => { if (f.lat != null) L.marker([f.lat, f.lng], { interactive: false, zIndexOffset: 500, icon: L.divIcon({ className: "fal " + f.status, html: `<b>${i + 1}</b>`, iconSize: [0, 0] }) }).addTo(M.falhas); }); }
     const ordem = { ok: 0, velho: 1, sem: 2 };
     $("#mapa-l").innerHTML = vs.sort((a, b) => ordem[a.st] - ordem[b.st] || a.placa.localeCompare(b.placa)).map(v => `<div class="vl ${v.st}"><b>${esc(nome(v))}</b><span>${esc(v.rota || "Sem rota")}${v.paradas ? `<em>${v.paradas - v.abertas} de ${v.paradas} paradas</em>` : ""}<small>${!v.pos ? (v.gps ? "esperando a primeira posição" : "localização não ligada no celular") : v.st === "velho" ? `sem sinal desde ${hora(v.pos.em)}, ${cidadePerto(v.pos)}` : cidadePerto(v.pos)}${v.pos?.sim ? " · simulado" : ""}</small></span></div>`).join("") || `<p class="nada">${M.dados ? "Nenhum veículo na rua agora." : "Buscando…"}</p>`;
+    $("#mapa-f").innerHTML = fal.length ? `<h2>Não deram certo (${fal.length})</h2>` + fal.map((f, i) => `<div class="vl falha ${f.status}"><b>${i + 1}</b><span>${esc(f.cliente)}<em>${f.cidade ? esc(f.cidade) + " · " : ""}${FALHA[f.status]}${f.motivo ? ": " + esc(f.motivo) : ""}</em><small>${f.em ? hora(f.em) + " · " : ""}${esc(sg[f.placa] || f.placa.slice(0, 3) || "S/ placa")}${f.lat == null ? " · sem localização" : ""}</small></span></div>`).join("") : "";
     $("#mapa-h").innerHTML = `${hora(agora)}${M.erro ? ` · <b class="erro">Sem conexão. Posições antigas.</b>` : ""}`;
-    const pts = vs.filter(v => v.pos).map(v => [v.pos.lat, v.pos.lng]), chave = [...vivos].join();
+    const pts = [...vs.filter(v => v.pos).map(v => [v.pos.lat, v.pos.lng]), ...fal.filter(f => f.lat != null).map(f => [f.lat, f.lng])], chave = [...vivos].join() + fal.length;
     if (pts.length && Date.now() - M.mexeu > 120000 && (chave !== M.chave || !pts.every(p => m.getBounds().pad(-.03).contains(p)))) { M.chave = chave; m.fitBounds(pts, { padding: [70, 70], maxZoom: 12, animate: false }); }
   }
   setInterval(() => { if (eu() && aba() === "mapa" && !document.hidden) buscar(); }, SEG_TV * 1000);
   setInterval(() => { if (eu() && aba() === "mapa" && !document.hidden && treino) pintar(); }, 3000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden && eu() && aba() === "mapa") { manter(); buscar(); } });
-  return { motorista, encerrar, tv, siglas, desligar };
+  const posicaoSim = () => G.sim && G.ultimo ? { lat: G.ultimo.lat, lng: G.ultimo.lng } : null; // treino: a marcação sai de onde o veículo simulado está
+  return { motorista, encerrar, tv, siglas, desligar, posicaoSim };
 };
