@@ -76,7 +76,7 @@ Deno.serve(async (req) => {
     // 2) O que já está guardado, e quais pedidos precisam ter os itens lidos
     const guardado = new Map<number, any>();
     for (let k = 0; k < janela.length; k += 300) {
-      const { data, error } = await admin.from("pedidos_velis").select("id,valor,status_aprovacao,obs,sumiu_em,cliente_velis_id,forma_pgto").in("id", janela.slice(k, k + 300).map(o => o.id));
+      const { data, error } = await admin.from("pedidos_velis").select("id,id_erp,valor,status_aprovacao,obs,sumiu_em,cliente_velis_id,forma_pgto").in("id", janela.slice(k, k + 300).map(o => o.id));
       if (error) throw new Error(error.message);
       for (const g of data || []) guardado.set(g.id, g);
     }
@@ -84,7 +84,7 @@ Deno.serve(async (req) => {
     const formas = new Map<number, string>();
     for (const x of await get("/api/paymentForms")) formas.set(x.id, String(x.name || "").trim());
     const forma = (o: any) => formas.get(o.paymentFormsId) || "";
-    const mudou = (o: any) => { const g = guardado.get(o.id); return !g || g.sumiu_em || g.obs == null || g.cliente_velis_id == null || g.obs !== obsPedido(o) || (o.approvalStatus === 102 && g.forma_pgto !== forma(o)) || g.status_aprovacao !== o.approvalStatus || Math.abs(Number(g.valor || 0) - Number(o.value || 0)) > 0.011; };
+    const mudou = (o: any) => { const g = guardado.get(o.id); return !g || g.sumiu_em || (g.id_erp || null) !== (o.idErp || null) || g.obs == null || g.cliente_velis_id == null || g.obs !== obsPedido(o) || (o.approvalStatus === 102 && g.forma_pgto !== forma(o)) || g.status_aprovacao !== o.approvalStatus || Math.abs(Number(g.valor || 0) - Number(o.value || 0)) > 0.011; };
     const semEndereco = new Set<number>(), recente = horaLocal(Date.now() - 48 * 3600e3);
     if (auto) {
       const ids = [...new Set(janela.filter(o => o.approvalStatus === 102).map(o => o.customerId))];
