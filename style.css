@@ -111,6 +111,7 @@ fieldset.devol legend{font-weight:600;padding:0 4px}
 .pz .peso{font-size:26px;font-weight:700;padding:5px 12px;font-variant-numeric:tabular-nums}
 .pz .dif{min-height:22px;margin:6px 0!important}.pz .dif.al{font-weight:650}
 .pz .pe{display:grid;grid-template-columns:1fr 2fr;gap:10px;position:sticky;bottom:0;background:var(--bg);padding:12px 0}
+#folha-k2{display:none}@media print{body.imprime-k2>*:not(#folha-k2){display:none!important}body.imprime-k2 #folha-k2{display:block}#folha-k2 table{width:100%;border-collapse:collapse}#folha-k2 td,#folha-k2 th{border:1px solid #999;padding:4px 6px;text-align:left;vertical-align:top;font-size:12px}#folha-k2 thead{display:table-header-group}#folha-k2 tbody{break-inside:avoid}#folha-k2 .d{text-align:right;white-space:nowrap}#folha-k2 .nk{font-size:17px;font-weight:700}#folha-k2 .qd{display:block;width:16px;height:16px;border:1.5px solid #000}}
 .filtros-fat{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:12px 0}.filtros-fat label{font-size:14px;margin:0}.filtros-fat select,.filtros-fat input{width:100%;min-height:44px;margin-top:4px}.filtro-on{background:#fff4d6;border:1px solid #e3c36a;border-radius:8px;padding:8px 12px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
 .fatb{display:flex;gap:6px;flex-wrap:wrap}.fat button.bt.mini{min-height:44px}
 .na-tv main{max-width:none;padding:0}
