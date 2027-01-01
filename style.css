@@ -164,3 +164,6 @@ fieldset.devol legend{font-weight:600;padding:0 4px}
 .cg-pe{position:sticky;bottom:0;background:var(--bg);border-top:1px solid var(--linha);padding:10px 0;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
 details[data-v]>summary{cursor:pointer}details[data-v] .parada{background:var(--bg)}details[data-v] h3{font-size:18px;margin:0}
 @media(max-width:600px){.cg-nome{flex-basis:100%}.cg-it button.mini{flex:1}.cg-c button.mini{flex:none}}
+/* celular: as setas de ordem descem para uma linha própria; nome e endereço usam a largura toda */
+.parada .tit{min-width:0;overflow-wrap:break-word}
+@media (max-width:600px){.parada .cab{flex-wrap:wrap}.parada .cab .tit{flex:1 1 70%}.parada .ordem{flex-basis:100%;display:flex;align-items:center;gap:8px;margin:0 0 8px}.parada .ordem select{margin:0 0 0 auto!important;height:40px}}
