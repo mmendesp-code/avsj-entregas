@@ -20,6 +20,8 @@ Nada é gravado no Velis.
 1. **Liberar no K2:** pedidos sem item pesável entram assim que o app lê o Velis; os pesados, ao terminar a pesagem. Não espera a carga. Quem fatura digita no K2, aperta Liberar e marca "Liberado no K2" aqui (`faturar_liberado_k2`). Se quantidade, peso ou complemento mudar depois, o pedido volta com o aviso para acertar no K2.
 2. **Gerar as notas no romaneio do K2:** liberados por carga, com placa e motorista, e a lista do que ainda falta liberar naquela carga.
 
+Ninguém digita número de nota no app. O pedido conta como faturado quando o Velis mostra 103 (`entregas.faturado_em`, mantido por gatilho a partir de `pedidos_velis`): sai de Pode faturar, libera a trava "sem nota" da saída e permite entregar de novo. O número da nota só aparece se o XML for importado; até lá, vale o número do pedido. A leitura do Velis só acontece com alguma tela do app aberta, então pode demorar alguns minutos; se o caminhão precisar sair antes, a gestão libera. No treino, o botão "Treino: nota gerada" faz esse papel (`treino/banco/7-faturado.sql`). Precisa de `supabase/migrations/20270101_faturado_sem_numero.sql` nos dois bancos antes de publicar o `app.js`.
+
 Precisa de `supabase/migrations/20270101_liberado_k2.sql` nos dois bancos (operação e treino) antes de publicar o `app.js`. A migração só acrescenta: o app anterior continua funcionando com ela.
 
 ## Etapas da carga (só no treino)
