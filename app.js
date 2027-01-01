@@ -2224,7 +2224,7 @@ async function buscarPz() {
   if (!PZ.rotas.length) { const { data } = await sb.from("rotas").select("*").eq("ativo", true).order("nome"); PZ.rotas = data || []; }
   if (alvo !== aba) return false; // trocou de aba enquanto carregava
   PZ.lidoEm = r.data.lido_em; PZ.erro = null; if (alvo !== "faturar") { PZ.sm = r.data.sm || []; PZ.smEm = r.data.sm_lido_em; }
-  PZ.ped = r.data.pedidos.map(p => ({ ...p, numero: p.numero || "V" + p.id, k2: r.data.k2?.[p.id] || null, itens: p.itens || [], rota: PZ.rotas.find(o => naRota(o, p, PZ.rotas))?.nome || p.cidade || "Sem rota" }));
+  PZ.ped = r.data.pedidos.map(p => ({ ...p, numero: p.numero || "V" + p.id, semK2: !p.numero, k2: r.data.k2?.[p.id] || null, itens: p.itens || [], rota: PZ.rotas.find(o => naRota(o, p, PZ.rotas))?.nome || p.cidade || "Sem rota" }));
   return true;
 }
 async function atualizarPz() { // atualização de fundo: não mexe na tela de quem está digitando
@@ -2366,14 +2366,16 @@ async function pintarFaturar() {
   // Dois passos (Marcelo, 01/01/2027): liberar no K2 não espera a carga; placa e motorista entram só no romaneio do K2
   const ok = p => pronto(p) && p.pix !== "falta", ordemLib = p => p.k2 === "mudou" ? 0 : p.situacao === "livre" ? 1 : 2;
   const liberar = de(p => ok(p) && p.k2 !== "liberado").sort((a, b) => ordemLib(a) - ordemLib(b)), liberados = de(p => ok(p) && p.k2 === "liberado");
-  const acLib = p => `<div class="fatb"><button class="bt mini" data-lib="${p.id}" data-sim="1">${p.k2 === "mudou" ? "Já acertei no K2" : "Liberado no K2"}</button>${p.pix === "pago" ? `<button class="bt sec mini" data-pix="${p.id}" data-pago="0">Pix não foi pago</button>` : ""}</div>`;
+  const acLib = p => p.reservado_por && !p.reserva_minha ? `<span class="pequeno">Com ${esc(p.reservado_por)}</span>` : `<div class="fatb"><button class="bt mini" data-lib="${p.id}" data-sim="1">${p.k2 === "mudou" ? "Já acertei no K2" : "Liberado no K2"}</button>${p.pix === "pago" ? `<button class="bt sec mini" data-pix="${p.id}" data-pago="0">Pix não foi pago</button>` : ""}</div>`;
   const acNota = p => `<div class="fatb"><button class="bt mini" data-nota="${p.id}">Informar nota</button><button class="bt sec mini" data-lib="${p.id}" data-sim="0">Não foi liberado</button></div>`;
   const tab = (l, col, meio, fim) => l.length ? `<div class="scroll"><table><tr><th>Pedido</th><th>${col}</th><th></th></tr>${l.map(p => `<tr><td><b>${esc(p.numero)}</b><br>${esc(p.cliente)}<br><small>${esc(p.rota)}${p.enviado_em ? `<br>Entrou ${diaDe(p) === hojeF ? "hoje" : dataBR(diaDe(p)).slice(0, 5)}, ${p.enviado_em.slice(11, 16)}` : ""}</small></td><td>${meio(p)}</td><td>${fim(p)}</td></tr>`).join("")}</table></div>` : `<p class="vazio">Nenhum agora.</p>`;
   const obs = p => p.obs ? `<span class="${p.alerta ? "alerta" : ""}">${esc(p.obs)}</span>` : "Sem observação";
   const itemK2 = i => `${esc(i.codigo)} ${esc(i.descricao)}: ${i.pesavel ? `<b>${kgP(i.peso)} kg</b> (pedido ${kgP(i.qtd)}), ${esc(i.complemento || "sem complemento")}` : `${kgP(i.qtd)} ${esc(i.unidade || "")}, ${i.obs ? `<b>${esc(i.obs)}</b>` : "sem complemento"}`}`;
-  const digitar = p => (p.k2 === "mudou" ? `<span class="alerta">Mudou depois de liberado. Acerte no K2.</span><br>` : "") + `<b>${p.situacao === "pesado" ? "Pesado" : p.pesaveis ? PZ_NOME[p.situacao] : "Sem pesagem"}.</b><br>` + p.itens.map(itemK2).join("<br>") + (p.pix === "pago" ? "<br><b>Pix pago.</b>" : "") + (p.obs ? `<br><small>Observação: ${obs(p)}</small>` : "");
+  const digitar = p => (p.semK2 ? `<span class="alerta">Ainda sem número do K2. Confira se o sincronizador está ligado.</span><br>` : "") + (p.k2 === "mudou" ? `<span class="alerta">Mudou depois de liberado. Acerte no K2.</span><br>` : "") + `<b>${p.situacao === "pesado" ? "Pesado" : p.pesaveis ? PZ_NOME[p.situacao] : "Sem pesagem"}.</b><br>` + p.itens.map(itemK2).join("<br>") + (p.pix === "pago" ? "<br><b>Pix pago.</b>" : "") + (p.obs ? `<br><small>Observação: ${obs(p)}</small>` : "");
   const porCarga = new Map(); for (const p of liberados) { const c = cargaDe(p), k = c?.id || 0; if (!porCarga.has(k)) porCarga.set(k, { c, l: [] }); porCarga.get(k).l.push(p); }
   const grupos = [...porCarga.values()].sort((a, b) => !a.c - !b.c || (a.c ? a.c.data.localeCompare(b.c.data) || a.c.id - b.c.id : 0)); for (const g of grupos) if (g.c) { g.l.sort((a, b) => (cargaDe(a).ordem ?? 9999) - (cargaDe(b).ordem ?? 9999)); g.falta = PZ.ped.filter(p => cargaDe(p)?.id === g.c.id && !(ok(p) && p.k2 === "liberado")); g.fora = PZ.ped.filter(p => cargaDe(p)?.id === g.c.id && ok(p) && p.k2 === "liberado" && !passa(p)).length; }
+  const naFolha = liberar.filter(p => !p.semK2 && (!p.reservado_por || p.reserva_minha)).sort((a, b) => Number(a.numero) - Number(b.numero)), semK2 = liberar.filter(p => p.semK2).length;
+  const impressa = lerFolhaK2(), daFolha = PZ.ped.filter(p => impressa?.itens[p.id] && ok(p) && p.k2 !== "liberado");
   const at = document.activeElement, foco = at?.id?.startsWith("ff-") ? { id: at.id, pos: at.id === "ff-busca" ? at.selectionStart : null } : null; // a lista se atualiza sozinha: não perde o que está sendo digitado
   tela.innerHTML = `<div class="pz fat"><h1>O que já pode ser faturado</h1><p class="sub" id="pz-lido">${pzLido()}</p>
     <div class="filtros-fat"><label>Entrada do pedido<select id="ff-dia"><option value="">Todos os dias (${PZ.ped.length})</option>${dias.map(d => `<option value="${d}" ${d === PZ.fDia ? "selected" : ""}>${nomeDia(d)} (${PZ.ped.filter(p => diaDe(p) === d).length})</option>`).join("")}</select></label>
@@ -2383,7 +2385,9 @@ async function pintarFaturar() {
     <div class="numeros"><div><b>${liberar.length}</b><span>para liberar no K2</span></div><div><b>${liberados.length}</b><span>liberados, sem nota</span></div><div><b>${falta.length}</b><span>esperando pesagem</span></div><div><b>${pix.length}</b><span>aguardando o Pix</span></div><div><b>${seg.length}</b><span>com observação a conferir</span></div></div>
     ${semNum.length ? `<h2>Já faturados no K2, falta o número da nota</h2>${tab(semNum.map(p => ({ ...p, numero: p.numero || "V" + p.id, rota: p.cidade || "" })), "Situação", () => "O Velis já mostra faturado", p => `<button class="bt mini" data-nota="${p.id}">Informar nota</button>`)}` : ""}
     ${pix.length ? `<h2>Aguardando o Pix</h2><p class="sub">Só entram na lista para faturar depois de marcar o Pix como pago.</p>${tab(pix, "Valor e peso final", p => `Valor a cobrar: ${p.valor_pix == null ? "sem preço de algum item, confira no Velis" : `<b class="valor-pix">${brl(p.valor_pix)}</b>`}<br>` + digitar(p), p => `<button class="bt mini" data-pix="${p.id}" data-pago="1">Pix pago</button>`)}` : ""}
-    <h2>1. Liberar no K2</h2><p class="sub">Não precisa esperar a carga. No pedido do K2, acerte o peso e o complemento, aperte Liberar e marque aqui.</p>${tab(liberar, "O que digitar no pedido", digitar, acLib)}
+    <h2>1. Liberar no K2</h2><p class="sub">Não precisa esperar a carga. No pedido do K2, acerte o peso e o complemento, aperte Liberar e marque aqui. Para trabalhar só na tela do K2, imprima a lista e marque todos no fim.</p>
+    <div class="fatb">${naFolha.length ? `<button class="bt" data-folha>Imprimir a lista (${naFolha.length})</button>` : ""}${daFolha.length ? `<button class="bt sec" data-marcar>Marcar a lista impressa (${daFolha.length})</button>` : ""}</div>
+    ${semK2 ? `<p class="alerta">${plural(semK2, "pedido fica", "pedidos ficam")} fora da impressão, porque ainda não ${semK2 === 1 ? "tem" : "têm"} número do K2.</p>` : ""}${tab(liberar, "O que digitar no pedido", digitar, acLib)}
     <h2>2. Gerar as notas no romaneio do K2</h2><p class="sub">Selecione no K2 só os pedidos da carga e informe a placa e o motorista.</p>
     ${grupos.map(g => `<h3>${g.c ? `Carga de ${dataBR(g.c.data)} · ${esc(g.c.regiao || "")}` : "Liberados, esperando a carga"}</h3>
       ${!g.c ? `<p class="alerta">Monte a carga antes de gerar a nota: a placa e o motorista entram no romaneio do K2.</p>` : g.c.placa ? `<p class="placa-k2">Romaneio do K2: placa <b>${esc(g.c.placa)}</b> · UF <b>SP</b>${g.c.motorista ? ` · motorista <b>${esc(g.c.motorista)}</b>` : " · sem motorista"}</p>` : `<p class="alerta">Carga sem veículo. Escolha no Romaneio antes de gerar as notas.</p>`}
@@ -2398,9 +2402,38 @@ async function pintarFaturar() {
   if (foco) { const c = $("#" + foco.id); c?.focus(); if (foco.pos != null) c?.setSelectionRange(foco.pos, foco.pos); }
   tela.firstElementChild.addEventListener("click", async e => { const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
     if ("limpa" in d) { PZ.fDia = PZ.fRota = PZ.fBusca = ""; return pintarFaturar(); }
+    if ("folha" in d) { b.disabled = true; await imprimirFolhaK2(naFolha, filtrado); return atualizarPz(); }
+    if ("marcar" in d) return formMarcarK2(daFolha, impressa);
     if (d.nota) { const p = PZ.ped.find(p => p.id === Number(d.nota)) || semNum.find(p => p.id === Number(d.nota)); return formNota(p, p && cargaDe(p)); }
     const [fn, args] = d.lib ? ["faturar_liberado_k2", { p_pedido: Number(d.lib), p_liberado: d.sim === "1" }] : d.pix ? ["faturar_pix", { p_pedido: Number(d.pix), p_pago: d.pago === "1" }] : d.conf ? ["pesagem_liberar", { p_pedido: Number(d.conf) }] : d.desf ? ["faturar_desfazer_nota", { p_pedido: Number(d.desf) }] : [];
     if (!fn) return; b.disabled = true; const er = await chamarPz(fn, args); if (er) erroPz(er); await atualizarPz(); b.disabled = false; });
+}
+// Lista impressa para liberar no K2 sem trocar de tela (Marcelo, 01/01/2027). Guarda o que foi impresso: se o pedido mudar depois, não é marcado junto.
+const FOLHA_K2 = () => "folha_k2_v1:" + eu.id, retratoK2 = p => JSON.stringify(p.itens.map(i => [i.chave, Number(i.qtd), i.peso == null ? null : Number(i.peso), i.complemento || i.obs || ""]));
+function lerFolhaK2() { try { const f = JSON.parse(localStorage.getItem(FOLHA_K2())); return f && Date.now() - f.em < 24 * 3600e3 ? f : null; } catch { return null; } }
+async function imprimirFolhaK2(lista, filtrado) {
+  const vai = [], fora = [];
+  for (const p of lista) (await chamarPz("faturar_reservar", { p_pedido: p.id, p_reservar: true }) ? fora : vai).push(p); // reserva por 30 minutos: duas pessoas não imprimem o mesmo pedido
+  if (!vai.length) return toast("Não deu para preparar a lista. Confira a internet e tente de novo.", 6000);
+  const ant = lerFolhaK2(), f = { em: Date.now(), itens: { ...ant?.itens, ...Object.fromEntries(vai.map(p => [p.id, retratoK2(p)])) } };
+  try { localStorage.setItem(FOLHA_K2(), JSON.stringify(f)); } catch {}
+  $("#folha-k2")?.remove();
+  document.body.insertAdjacentHTML("beforeend", `<section id="folha-k2"><h1>Liberar no K2: ${plural(vai.length, "pedido", "pedidos")}</h1><p>Impressa em ${horaBR(new Date().toISOString())} por ${esc(eu.nome)}${filtrado ? ", com filtro ligado" : ""}. No pedido do K2, acerte o peso e o complemento, aperte Liberar e risque aqui.</p>
+    <table><thead><tr><th></th><th>Pedido K2</th><th>Cliente</th><th>Produto</th><th class="d">Quantidade</th><th>Complemento</th></tr></thead>${vai.map(p => `<tbody>${p.itens.map((i, k) => `<tr>${k ? "" : `<td rowspan="${p.itens.length}"><span class="qd"></span></td><td rowspan="${p.itens.length}" class="nk">${esc(p.numero)}</td><td rowspan="${p.itens.length}">${esc(p.cliente)}<br><small>${esc(p.rota)}</small>${p.k2 === "mudou" ? "<br><b>CORRIGIR: mudou depois de liberado</b>" : ""}${p.obs ? `<br><small>Obs.: ${esc(p.obs)}</small>` : ""}</td>`}<td>${esc(i.codigo)} ${esc(i.descricao)}</td><td class="d">${i.pesavel ? `<b>${kgP(i.peso)} kg</b><br><small>pesado, pedido ${kgP(i.qtd)}</small>` : `${kgP(i.qtd)} ${esc(i.unidade || "")}`}</td><td>${esc((i.pesavel ? i.complemento : i.obs) || "")}</td></tr>`).join("")}</tbody>`).join("")}</table></section>`);
+  document.body.classList.add("imprime-k2");
+  addEventListener("afterprint", () => { document.body.classList.remove("imprime-k2"); $("#folha-k2")?.remove(); }, { once: true });
+  window.print();
+  if (fora.length) toast(`${plural(fora.length, "pedido ficou", "pedidos ficaram")} fora da lista: outra pessoa está com ele ou a internet falhou.`, 8000);
+}
+function formMarcarK2(lista, impressa) {
+  const mudou = p => impressa.itens[p.id] !== retratoK2(p);
+  abrirModal(`<h2>Marcar como liberados no K2</h2><p>Desmarque os que ficaram sem liberar. Isso só marca aqui: nada é gravado no K2.</p><form id="f-k2">${lista.map(p => `<label class="chk"><input type="checkbox" value="${p.id}" ${mudou(p) ? "disabled" : "checked"}> <span><b>${esc(p.numero)}</b> ${esc(p.cliente)}${mudou(p) ? ` <span class="alerta">Mudou depois de impresso. Confira na tela.</span>` : ""}</span></label>`).join("")}<p class="erro" id="k2-m"></p><div class="fila"><button class="bt sec" type="button" id="k2-c">Cancelar</button><button class="bt">Marcar liberados</button></div></form>`);
+  $("#k2-c").addEventListener("click", fecharModal);
+  $("#f-k2").addEventListener("submit", async e => { e.preventDefault(); const sel = [...e.target.querySelectorAll("input:checked")]; if (!sel.length) { $("#k2-m").textContent = "Escolha ao menos um pedido."; return; }
+    const b = e.target.querySelector(".fila .bt:not(.sec)"); b.disabled = true; let n = 0; const erros = [];
+    for (const c of sel) { const er = await chamarPz("faturar_liberado_k2", { p_pedido: Number(c.value), p_liberado: true }); if (er) erros.push(`${lista.find(p => p.id === Number(c.value)).numero}: ${er.code === "P0001" ? er.message : "não gravou, tente de novo"}`); else { n++; c.checked = false; c.disabled = true; } }
+    if (erros.length) { b.disabled = false; $("#k2-m").textContent = `${n} marcados. Faltou ${erros.join("; ")}.`; return; }
+    fecharModal(); toast(`${plural(n, "pedido marcado", "pedidos marcados")} como liberado${n === 1 ? "" : "s"}.`); atualizarPz(); });
 }
 function formNota(p, c) {
   if (!p) return;
