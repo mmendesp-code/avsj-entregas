@@ -15,6 +15,10 @@ Nada é gravado no Velis.
 
 `pdfjs/` é a biblioteca pdfjs-dist 6.5.438, versão legacy (licença Apache 2.0, ver `pdfjs/LICENSE.txt`), baixada só quando o gestor envia um PDF.
 
+## Veículo sugerido em Montar carga
+
+Ao marcar os pedidos, o app mostra o menor veículo ativo que comporta o peso pela `capacidade_kg`, fora os que estão na oficina ou em outra carga não fechada do mesmo dia. Com Santa Massa, respeita também cerca de 100 caixas na van e 220 no Bongo (`limiteCaixasSm`, números a confirmar). Só sugere: quem monta escolhe, ou deixa para o Romaneio. Não existe medida de volume para os outros produtos.
+
 ## Pode faturar em dois passos
 
 1. **Liberar no K2:** pedidos sem item pesável entram assim que o app lê o Velis; os pesados, ao terminar a pesagem. Não espera a carga. Quem fatura digita no K2, aperta Liberar e marca "Liberado no K2" aqui (`faturar_liberado_k2`). Se quantidade, peso ou complemento mudar depois, o pedido volta com o aviso para acertar no K2.
