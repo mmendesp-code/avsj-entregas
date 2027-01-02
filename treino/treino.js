@@ -3,7 +3,6 @@
 // Não há Velis, K2 nem Santa Massa aqui: as chamadas que iriam ao Velis são trocadas por treino_ler, que só renova o horário.
 {
 window.CONFIG = { url: "https://hffuzzqrevlimvlfcszg.supabase.co", chave: "sb_publishable_RubEMDBlZK_E1Il81HqATA_pqQ0impY", bucket: "fotos-entregas", treino: true, retirada: true, etapas: true, fotoRecusa: true, semFotoRevisao: true,
-  redes: true, // Montar carga: separar a rede só quando compensa
   tempos: { perguntar: 15 }, // tempo parado: depois de quantos minutos sem registro o app pergunta o motivo
   // TV do mapa: o celular é o TRA1A01; os outros três andam sozinhos em estradas de verdade
   mapa: { treino: { real: "TRA1A01", rotas: { TRA1A01: "Cruzeiro", VEL2B02: "Campos do Jordão", SOL3C03: "Taubaté / Pinda", MAR4D04: "São José" } } } };
@@ -18,6 +17,7 @@ const PAPEIS = {
 };
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+CONFIG.redes = true; // Montar carga: separar a rede só quando compensa
 const ler = Storage.prototype.getItem, gravar = Storage.prototype.setItem, apagar = Storage.prototype.removeItem, L = localStorage;
 const COD = "treino:codigo";
 const criar = supabase.createClient;
