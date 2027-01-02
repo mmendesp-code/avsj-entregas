@@ -1234,7 +1234,7 @@ function lerPortalSm(html) {
   return { pedidos, notas, erros, vazio: !pedidos.length && !notas.length && !erros.length && /NAO HA PEDIDOS A FATURAR/.test(semAcentoUp(doc.body.textContent).replace(/\s+/g, " ")) };
 }
 const htmlPortalSm = () => `<div class="cartao"><h2 style="margin-top:0">Santa Massa: colar a tela do portal</h2>
-  <p class="pequeno">No portal, abra <b>notas emitidas</b>, aperte Ctrl+A e Ctrl+C, clique na caixa abaixo e aperte Ctrl+V. Depois faça o mesmo com <b>pedidos a faturar</b>. Copie sempre a lista inteira, sem filtro: o que não vier sai da previsão.</p>
+  <p class="pequeno"><b>Até as 16h</b>, a previsão: no portal, abra <b>pedidos a faturar</b>, aperte Ctrl+A e Ctrl+C, clique na caixa abaixo e aperte Ctrl+V. <b>Depois do faturamento das 16h</b>, a lista para separar: faça o mesmo com <b>notas emitidas</b>. Pedido que entrar depois disso fica para a carga seguinte. Copie sempre a lista inteira, sem filtro: o que não vier sai da previsão.</p>
   <label for="sm-cola">Cole aqui</label><textarea id="sm-cola" rows="2" placeholder="Ctrl+V"></textarea><div id="sm-prev"></div></div>`;
 function ligarPortalSm() {
   const cx = $("#sm-cola"); if (!cx) return; const prev = $("#sm-prev");
@@ -1267,7 +1267,7 @@ async function previaPortalSm(d, prev) {
     try { if (ehPed) feito.push(await rpcDados("sm_portal_pedidos", { p: d.pedidos.map(p => ({ ...p, itens: limpa(p.itens) })) }));
       for (const x of dias) feito.push(await rpcDados("sm_portal_notas", { p_dia: x, p: d.notas.filter(n => n.emissao === x).map(n => ({ ...n, cidade: n.cidade || esc2[n.codigo], uf: n.uf || "SP", itens: limpa(n.itens) })) }));
       await atualizarFila(true);
-      prev.innerHTML = `<p><b>Gravado:</b> ${feito.map(esc).join("; ")}.</p>${ehPed ? "" : `<p class="alerta">Agora cole os <b>pedidos a faturar</b>, para o pedido que virou nota não contar duas vezes.</p>`}<p><button class="bt sec" id="sm-prever">Ver a previsão de carga</button></p>`;
+      prev.innerHTML = `<p><b>Gravado:</b> ${feito.map(esc).join("; ")}.</p>${ehPed || new Date() >= new Date(hoje() + CORTE_SM) ? "" : `<p class="alerta">Agora cole os <b>pedidos a faturar</b>, para o pedido que virou nota não contar duas vezes.</p>`}<p><button class="bt sec" id="sm-prever">Ver a previsão de carga</button></p>`;
       $("#sm-prever").addEventListener("click", () => { aba = "cargasteste"; montarAbas(); desenhar(); }); }
     catch (e) { console.warn(e); $("#sm-msg").textContent = (feito.length ? "Gravou só uma parte (" + feito.join("; ") + "). " : "Não gravou. ") + e.message; ev.target.disabled = false; } });
 }
@@ -2036,6 +2036,18 @@ async function telaCustos() {
 // Só lê: os pedidos vêm do Velis por GET (função do servidor). Não cria carga, não mexe na fila de notas, não grava no Velis.
 const MARGEM_VAR = 0.10;
 const REF_BONGO_ALERTA = 1600, REF_BONGO = 1790; // Marcelo 24/12: "geralmente é um bongo, em torno de 1600 a 1800 kg" (estimativa, não capacidade cadastrada) // peso variável do pedido é estimado: mostra ±10%
+// Santa Massa (Marcelo, 02/01/2027): pedido até as 16h sai na carga do dia seguinte; às 16h ele é faturado no portal e aí se separa. O portal não mostra a hora do pedido:
+// depois que as notas do dia são lidas, o pedido que sobrou em "a faturar" é da carga seguinte. Só feriados nacionais de data fixa; nos outros, a gestão muda a data na tela.
+const FERIADO_FIXO = new Set(["01-01", "04-21", "05-01", "09-07", "10-12", "11-02", "11-15", "11-20", "12-25"]), CORTE_SM = "T16:00:00";
+const utilSm = s => ![0, 6].includes(new Date(s + "T12:00:00").getDay()) && !FERIADO_FIXO.has(s.slice(5));
+const andaSm = (s, p) => { let d = addDias(s, p); while (!utilSm(d)) d = addDias(d, p); return d; };
+function cargaSm(sai, pedidos, notas, notasLidasEm, h = hoje()) {
+  const fat = andaSm(sai, -1), fechouHoje = notas.some(n => n.emissao === h) && !!notasLidasEm && new Date(notasLidasEm) >= new Date(h + CORTE_SM);
+  const aberto = utilSm(h) && !fechouHoje ? h : andaSm(h, 1), doDia = notas.filter(n => n.emissao >= fat && n.emissao < sai), vai = (p, ate) => p.liberado || p.previsto <= ate; // aberto = faturamento que ainda recebe pedido
+  if (fat < aberto) return { fase: "fechada", fat, notas: doDia, pedidos: [], depois: pedidos.filter(p => vai(p, aberto)), depoisSai: andaSm(aberto, 1) };
+  if (fat === aberto) return { fase: "aberta", fat, notas: doDia, pedidos: pedidos.filter(p => vai(p, fat)), depois: [] };
+  const antes = andaSm(fat, -1); return { fase: "futura", fat, notas: [], pedidos: pedidos.filter(p => !p.liberado && p.previsto > antes && p.previsto <= fat), depois: [] };
+}
 const semAcentoUp = s => (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().trim();
 function pesoPedidoVelis(itens, manual, velis) {
   let kg = 0, kgVar = 0, sem = 0; const semLista = [];
@@ -2273,22 +2285,23 @@ async function telaCargasTeste() {
     c.peds.push(p); c.kg += w.kg; c.kgVar += w.kgVar; c.sem += w.sem; c.semLista.push(...w.semLista); c.valor += Number(p.valor || 0);
   }
   // Santa Massa: pedidos a faturar lidos do portal, caixas de peso fixo. Só logística: não entra em valor nem em nota.
-  const diaSem = new Date(hoje() + "T12:00:00").getDay(), smAte = st.smAte || ([0, 6].includes(diaSem) ? proximoDiaUtil(hoje()) : hoje()); // agendados para faturar até este dia
-  const { data: smPeds } = st.sm ? await sb.from("pedidos_sm").select("*").is("saiu_em", null).or(`liberado.eq.true,previsto.lte.${smAte}`) : { data: [] };
-  const { data: smNotas } = st.sm ? await sb.from("notas_sm").select("*").is("saiu_em", null).gte("emissao", addDias(hoje(), -4)).order("emissao", { ascending: false }).limit(1000) : { data: [] };
-  const smDia = smNotas?.[0]?.emissao, smLista = (smNotas || []).filter(n => n.emissao === smDia); // só o último dia lido
+  const smSai = st.smSai || andaSm(hoje(), 1); // dia em que a carga sai
+  const { data: smPeds } = st.sm ? await sb.from("pedidos_sm").select("*").is("saiu_em", null).limit(2000) : { data: [] };
+  const { data: smNotas } = st.sm ? await sb.from("notas_sm").select("*").is("saiu_em", null).gte("emissao", addDias(andaSm(smSai, -1), -1)).limit(2000) : { data: [] };
+  const { data: smSincs } = await sb.from("sincronizacoes").select("nome,ultima_ok").in("nome", ["pedidos_sm", "notas_sm"]);
+  const smSinc = smSincs?.find(x => x.nome === "pedidos_sm"), smNotaEm = smSincs?.find(x => x.nome === "notas_sm")?.ultima_ok;
+  const smC = cargaSm(smSai, smPeds || [], smNotas || [], smNotaEm), smLista = smC.notas, smDia = smC.fat;
   const { data: smApp } = smLista.length ? await sb.from("entregas").select("nota_k2").eq("empresa_id", 2).gte("emissao", addDias(smDia, -1)).limit(2000) : { data: [] };
   const noApp = new Set((smApp || []).map(e => String(e.nota_k2 || "").replace(/^0+/, ""))), smFora = smLista.filter(n => noApp.has(n.nota)).length; // XML já importado: segue por Montar carga
-  const { data: smSincs } = await sb.from("sincronizacoes").select("nome,ultima_ok").in("nome", ["pedidos_sm", "notas_sm"]);
-  const smSinc = smSincs?.find(x => x.nome === "pedidos_sm"), smNotaEm = smSincs?.find(x => x.nome === "notas_sm")?.ultima_ok, smAtras = smNotaEm && smSinc?.ultima_ok && new Date(smNotaEm) - new Date(smSinc.ultima_ok) > 30 * 60000;
-  for (const p of [...(smPeds || []), ...smLista.filter(n => !noApp.has(n.nota))]) {
+  const smAtras = smC.fase === "aberta" && smNotaEm && smSinc?.ultima_ok && new Date(smNotaEm) - new Date(smSinc.ultima_ok) > 30 * 60000, smPassou = smC.fase === "aberta" && smC.fat === hoje() && new Date() >= new Date(hoje() + CORTE_SM);
+  for (const p of [...smC.pedidos, ...smLista.filter(n => !noApp.has(n.nota))]) {
     const cid = semAcentoUp(p.cidade), k = "sm|" + semAcentoUp(p.cliente) + "|" + cid;
     if (!porCli.has(k)) porCli.set(k, { chave: k, sm: true, nome: p.cliente, cidade: cid, uf: p.uf, peds: [], kg: 0, kgVar: 0, cx: 0, sem: 0, semLista: [], valor: 0 });
     const c = porCli.get(k); c.peds.push({ id: p.nota ? "NF " + p.nota : p.pedido, nota: !!p.nota, ag: !p.nota && !p.liberado ? p.previsto : null });
     for (const i of p.itens || []) { c.cx += Number(i.cx || 0); const kb = brutoSm(i); if (kb == null) { c.sem++; c.semLista.push({ codigo: i.codigo, descricao: i.nome, unidade: "CX" }); } else c.kg += kb; }
   }
   const kgSM = l => l.filter(x => x.sm).reduce((t, x) => t + x.kg, 0), cxSM = l => l.filter(x => x.sm).reduce((t, x) => t + x.cx, 0);
-  const smTxt = !st.sm ? "A Santa Massa <b>não</b> está somada: o peso dela entra a mais no caminhão." : !smSinc?.ultima_ok ? "A Santa Massa ainda <b>não</b> foi lida do portal: o peso dela entra a mais no caminhão." : `A Santa Massa está somada pelo peso bruto da caixa: pedidos a faturar, agendados até ${dataBR(smAte).slice(0, 5)}${smDia ? ` e notas de ${dataBR(smDia)}` : ""}${smFora ? ` (${smFora} já importadas no app ficam de fora daqui)` : ""}. ${smLido(smSinc.ultima_ok)}${smAtras ? ` <b class="erro">As notas foram lidas depois dos pedidos: cole de novo os pedidos a faturar, para não contar em dobro.</b>` : ""}`;
+  const smTxt = !st.sm ? "A Santa Massa <b>não</b> está somada: o peso dela entra a mais no caminhão." : !smSinc?.ultima_ok ? "A Santa Massa ainda <b>não</b> foi lida do portal: o peso dela entra a mais no caminhão." : `Santa Massa da carga que sai em <b>${dataBR(smSai).slice(0, 5)}</b>, pelo peso bruto da caixa: ${({ aberta: `previsão com os pedidos a faturar, os agendados até ${dataBR(smC.fat).slice(0, 5)} e as notas já emitidas. Recebe pedido até as 16h de ${dataBR(smC.fat).slice(0, 5)}.`, fechada: smLista.length ? `já faturada, ${plural(smLista.length, "nota", "notas")} de ${dataBR(smC.fat).slice(0, 5)}.` : `o faturamento de ${dataBR(smC.fat).slice(0, 5)} já passou e não há nota dele no app.`, futura: `só os pedidos agendados para ${dataBR(smC.fat).slice(0, 5)}; os novos ainda vão entrar.` })[smC.fase]}${smFora ? ` ${plural(smFora, "nota já está", "notas já estão")} em Montar carga e não ${smFora === 1 ? "soma" : "somam"} aqui.` : ""}${smC.depois.length ? ` ${plural(smC.depois.length, "pedido ficou", "pedidos ficaram")} para a carga que sai em ${dataBR(smC.depoisSai).slice(0, 5)}.` : ""} ${smLido(smC.fase === "fechada" && smNotaEm || smSinc.ultima_ok)}${smPassou ? ` <b class="erro">Já passou das 16h: cole as notas emitidas para fechar a carga. Até lá, pode haver aqui pedido que entrou depois das 16h.</b>` : smAtras ? ` <b class="erro">As notas foram lidas depois dos pedidos: cole de novo os pedidos a faturar, para não contar em dobro.</b>` : ""}`;
   const clientes = [...porCli.values()];
   let cargas = sugerirCargas(clientes, regioes, Number(st.ref) || 1800);
   // ajustes feitos na tela (mover cliente de carga): só nesta tela, não grava nada
@@ -2338,7 +2351,7 @@ async function telaCargasTeste() {
       <p class="pequeno">Referência = um Bongo (1.790 kg pela lista da frota); serve para dividir as regiões. Cada carga mostra também o menor veículo cadastrado que comporta o peso. Paraibuna está com Ubatuba; para mandar com São José, use "Mover para" ou mude em Regiões por cidade. ${sinc ? `Última leitura: ${sinc.ultima_ok ? new Date(sinc.ultima_ok).toLocaleString("pt-BR") : "nunca"} · ${esc(sinc.resultado || "")}` : "Pedidos ainda não lidos."}</p>
       <label class="pequeno" style="display:block;margin-top:.4em"><input type="checkbox" style="width:auto;display:inline;margin-right:.4em" id="ct-ag" ${st.aguard ? "checked" : ""}> incluir pedidos ainda não faturados</label> &nbsp;
       <label class="pequeno" style="display:block;margin-top:.4em"><input type="checkbox" style="width:auto;display:inline;margin-right:.4em" id="ct-fat" ${st.fat ? "checked" : ""}> incluir os que já têm nota no app (para comparar)</label>
-      <label class="pequeno" style="display:block;margin-top:.4em"><input type="checkbox" style="width:auto;display:inline;margin-right:.4em" id="ct-sm" ${st.sm ? "checked" : ""}> somar a Santa Massa (pedidos a faturar e notas do dia, lidos do portal), com os agendados para faturar até <input type="date" id="ct-smate" value="${smAte}" style="width:auto;display:inline" aria-label="Agendados da Santa Massa até"></label></div>
+      <label class="pequeno" style="display:block;margin-top:.4em"><input type="checkbox" style="width:auto;display:inline;margin-right:.4em" id="ct-sm" ${st.sm ? "checked" : ""}> somar a Santa Massa da carga que sai em <input type="date" id="ct-smsai" value="${smSai}" style="width:auto;display:inline" aria-label="Dia em que sai a carga da Santa Massa"></label></div>
     <p><b>${lp.length} pedidos</b> no período: ${cont.sem_nota} faturados com a nota ainda não importada, ${cont.aguardando} ainda não faturados, ${cont.faturado} com a nota já no app${st.fat ? "" : " (fora da sugestão)"}. Na sugestão: <b>${clientes.length} clientes, ${num(tot, 0)} kg</b>${totVar ? `, dos quais ${num(totVar, 0)} kg de peso variável (±${num(totVar * MARGEM_VAR, 0)} kg)` : ""}${cxSM(clientes) ? `, e ${num(kgSM(clientes), 0)} kg da Santa Massa (${num(cxSM(clientes), 0)} caixas)` : ""}.</p>
     ${(naOficina || []).length ? `<p class="alerta pequeno">Fora da sugestão por estar na oficina: ${naOficina.map(v => `<b>${esc(inic(v.placa))}</b> (${esc(v.placa)}${v.manutencao_obs ? " · " + esc(v.manutencao_obs) : ""})`).join(", ")}.</p>` : ""}
     ${cargas.map(c => { const kv = c.cl.reduce((t, x) => t + x.kgVar, 0), sem = c.cl.reduce((t, x) => t + x.sem, 0);
@@ -2361,14 +2374,14 @@ async function telaCargasTeste() {
       <p class="sub">Define em que carga cada cidade cai. Máx. caminhões vazio = quantos a referência pedir.</p>
       <div class="fila" style="flex-wrap:wrap;align-items:flex-end"><div style="flex:1 1 12em"><label for="rg-cid">Cidade</label><input id="rg-cid" placeholder="ex.: TAUBATE"></div><div style="flex:1 1 12em"><label for="rg-reg">Região</label><input id="rg-reg" list="rg-lista"><datalist id="rg-lista">${[...new Set((regs || []).map(r => r.regiao))].map(r => `<option value="${esc(r)}">`).join("")}</datalist></div><div style="flex:0 0 8em"><label for="rg-max">Máx. caminhões</label><input id="rg-max" type="number" min="1" step="1"></div><div><button class="bt mini" id="rg-ok">Salvar</button></div></div>
       <div class="scroll"><table><thead><tr><th>Cidade</th><th>Região</th><th class="v">Máx.</th></tr></thead><tbody>${(regs || []).map(r => `<tr><td>${esc(r.cidade)}</td><td>${esc(r.regiao)}</td><td class="v">${r.max_caminhoes ?? ""}</td></tr>`).join("")}</tbody></table></div></details>`;
-  const ler = () => { st.desde = $("#ct-de").value || st.desde; st.ate = $("#ct-ate").value; st.ref = Number($("#ct-ref").value) || 1800; st.aguard = $("#ct-ag").checked; st.fat = $("#ct-fat").checked; st.sm = $("#ct-sm").checked; st.smAte = $("#ct-smate").value; };
+  const ler = () => { st.desde = $("#ct-de").value || st.desde; st.ate = $("#ct-ate").value; st.ref = Number($("#ct-ref").value) || 1800; st.aguard = $("#ct-ag").checked; st.fat = $("#ct-fat").checked; st.sm = $("#ct-sm").checked; st.smSai = $("#ct-smsai").value; };
   $("#ct-ok").addEventListener("click", () => { ler(); desenhar(); });
   $("#ct-pdf").addEventListener("click", () => { window.print(); });
   ligarPrevisoes(prevs, st);
   $("#ct-ag").addEventListener("change", () => { ler(); desenhar(); });
   $("#ct-fat").addEventListener("change", () => { ler(); desenhar(); });
   $("#ct-sm").addEventListener("change", () => { ler(); desenhar(); });
-  $("#ct-smate").addEventListener("change", () => { ler(); desenhar(); });
+  $("#ct-smsai").addEventListener("change", () => { ler(); desenhar(); });
   $("#ct-ler").addEventListener("click", async ev => { ler(); ev.target.disabled = true; ev.target.textContent = "Lendo o Velis…";
     try { const ant = prevs.map(p => p.maisAntigo).filter(Boolean).sort()[0], desde = [st.desde.replace("T", " "), ant ? ant.slice(0, 16).replace("T", " ") : null].filter(Boolean).sort()[0]; // relê também os pedidos das previsões
       const { data, error } = await sb.functions.invoke("pedidos-velis", { body: { desde } });
@@ -2584,7 +2597,7 @@ function smLido(em) {
 }
 function pintarTvSm(t, todas, vis, tp) {
   const cx = todas.reduce((a, x) => a + x.cx, 0), cxN = todas.reduce((a, x) => a + x.cxNota, 0), dias = [...new Set(PZ.sm.filter(p => p.nota && p.emissao).map(p => p.emissao))], em = dias.length;
-  t.innerHTML = `<div class="tvcab"><h1>Santa Massa: caixas para separar</h1><div><b>${kgP(cx)}</b>caixas</div>${em ? `<div><b>${kgP(cxN)}</b>com nota${em === 1 ? " de " + dataBR(dias[0]).slice(0, 5) : ""}</div>` : ""}<div><b>${kgP(cx - cxN)}</b>a faturar</div><div><b>${todas.length}</b>${todas.length === 1 ? "rota" : "rotas"}</div></div>
+  t.innerHTML = `<div class="tvcab"><h1>Santa Massa: caixas para separar</h1><div><b>${kgP(cx)}</b>caixas</div>${em ? `<div><b>${kgP(cxN)}</b>com nota${em === 1 ? " de " + dataBR(dias[0]).slice(0, 5) : ""}</div>` : ""}${cx > cxN ? `<div><b>${kgP(cx - cxN)}</b>a faturar</div>` : ""}<div><b>${todas.length}</b>${todas.length === 1 ? "rota" : "rotas"}</div></div>
   ${vis.map(x => `<div class="lin sm"><span class="n">${kgP(x.cx)} cx</span><span class="cl">${esc(x.rota)}<small>${plural(x.cli.size, "cliente", "clientes")}${x.cxNota && x.cx > x.cxNota ? ` · ${kgP(x.cx - x.cxNota)} cx a faturar` : ""}</small></span><span class="its">${[...x.prod].sort((a, b) => b[1] - a[1]).map(([n, q]) => `<span class="it"><b>${kgP(q)} cx</b><span>${esc(n)}</span></span>`).join("")}</span></div>`).join("")}
   ${rodapeTv(smLido(PZ.smEm), tp)}`;
 }

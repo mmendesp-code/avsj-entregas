@@ -64,3 +64,17 @@ begin
 end $$;
 revoke all on function public.sm_portal_cidades(jsonb), public.sm_portal_pedidos(jsonb), public.sm_portal_notas(date, jsonb) from public, anon;
 grant execute on function public.sm_portal_cidades(jsonb), public.sm_portal_pedidos(jsonb), public.sm_portal_notas(date, jsonb) to authenticated;
+
+-- TV e separação: só nota. Pedido a faturar é previsão; só se separa depois do faturamento das 16h no portal (Marcelo, 02/01/2027)
+create or replace function privado.sm_para_separar() returns jsonb language sql stable security definer set search_path to '' as $$
+  with h as (select (now() at time zone 'America/Sao_Paulo')::date d), u as (select max(emissao) d from public.notas_sm, h where saiu_em is null and emissao >= h.d - 4)
+  select coalesce(jsonb_agg(x order by x->>'cidade', x->>'cliente'), '[]'::jsonb) from (
+    select jsonb_build_object('nota', n.nota, 'emissao', n.emissao, 'cliente', n.cliente, 'cnpj', n.cnpj, 'cidade', n.cidade, 'uf', n.uf, 'itens', n.itens) x
+      from public.notas_sm n, u where n.saiu_em is null and n.emissao = u.d
+      and not exists (select 1 from public.entregas e where e.empresa_id = 2 and ltrim(e.nota_k2, '0') = ltrim(n.nota, '0'))
+    union all
+    select jsonb_build_object('nota', e.nota_k2, 'emissao', e.emissao, 'cliente', k.nome, 'cnpj', k.cnpj, 'cidade', k.cidade, 'uf', k.uf, 'itens',
+        (select coalesce(jsonb_agg(jsonb_build_object('codigo', coalesce(p.portal, i.codigo), 'nome', coalesce(p.nome, i.descricao), 'cx', i.quantidade) order by i.n_item), '[]'::jsonb)
+          from public.entrega_itens i left join privado.sm_produtos() p on p.nota = i.codigo where i.entrega_id = e.id))
+      from public.entregas e join public.clientes k on k.id = e.cliente_id left join public.cargas c on c.id = e.carga_id
+      where e.empresa_id = 2 and e.status = 'pendente' and e.retirada_em is null and c.saiu_em is null) t $$;
