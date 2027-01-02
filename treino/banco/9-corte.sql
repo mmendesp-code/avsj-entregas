@@ -8,5 +8,4 @@ begin
   elsif new.enviado_em::time >= '17:00' then new.enviado_em := new.enviado_em::date + time '16:00' + make_interval(secs => (new.id % 1000)::int); end if;
   return new;
 end $$;
-drop trigger if exists treino_corte on public.pedidos_velis;
-create trigger treino_corte before insert on public.pedidos_velis for each row execute function privado.treino_corte();
+create or replace trigger treino_corte before insert on public.pedidos_velis for each row execute function privado.treino_corte();
