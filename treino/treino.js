@@ -3,6 +3,7 @@
 // Não há Velis, K2 nem Santa Massa aqui: as chamadas que iriam ao Velis são trocadas por treino_ler, que só renova o horário.
 {
 window.CONFIG = { url: "https://hffuzzqrevlimvlfcszg.supabase.co", chave: "sb_publishable_RubEMDBlZK_E1Il81HqATA_pqQ0impY", bucket: "fotos-entregas", treino: true, retirada: true, etapas: true, fotoRecusa: true, semFotoRevisao: true,
+  redes: true, // Montar carga: separar a rede só quando compensa
   tempos: { perguntar: 15 }, // tempo parado: depois de quantos minutos sem registro o app pergunta o motivo
   // TV do mapa: o celular é o TRA1A01; os outros três andam sozinhos em estradas de verdade
   mapa: { treino: { real: "TRA1A01", rotas: { TRA1A01: "Cruzeiro", VEL2B02: "Campos do Jordão", SOL3C03: "Taubaté / Pinda", MAR4D04: "São José" } } } };
@@ -103,7 +104,7 @@ function pintarPainel(cli, est) {
     <p class="sub" id="t-est">Rodada começou em ${quando}, ${{ entrega: "já pronta para a entrega", real: "com os pedidos reais", vazio: "vazia: o prazo dos pedidos reais acabou e eles foram apagados. Toque em Zerar" }[est.fase] || "a partir dos pedidos"}.</p>
     <h2>Telas</h2>${telas()}
     <h2>Comandos</h2>
-    <div class="cartao"><div class="fila" style="flex-wrap:wrap;gap:8px"><button class="bt sec" data-cmd="treino_pedido_novo">Chegar um pedido novo</button><button class="bt sec" data-cmd="treino_mudar_pedido">Cliente muda um pedido</button></div>
+    <div class="cartao"><div class="fila" style="flex-wrap:wrap;gap:8px"><button class="bt sec" data-cmd="treino_pedido_novo">Chegar um pedido novo</button><button class="bt sec" data-cmd="treino_mudar_pedido">Cliente muda um pedido</button><button class="bt sec" data-cmd="treino_redes">Chegarem pedidos de rede</button></div>
       <div class="fila" style="flex-wrap:wrap;gap:8px;margin-top:8px"><button class="bt" data-zera="separacao">Zerar e começar pelos pedidos</button><button class="bt" data-zera="entrega">Zerar e pular para a entrega</button></div>
       <p id="t-msg" role="status"></p></div>
     <div id="t-real"></div>
@@ -164,7 +165,7 @@ function pintarPainel(cli, est) {
       ${passo("Celular", "No Motorista, marque um cliente da Malu como <b>Não entregue</b>.", "o Vendedor recebe o aviso em Avisos.")}
     </ol></details></div>`;
   $("#faixa-txt").textContent = est.fase === "real" ? "pedidos REAIS, só para teste; nada vai para a operação" : "dados inventados, nada vai para a operação";
-  if (est.fase === "real") document.querySelectorAll("[data-cmd=treino_pedido_novo]").forEach(b => b.hidden = true); // criaria um cliente inventado no meio dos reais
+  if (est.fase === "real") document.querySelectorAll("[data-cmd=treino_pedido_novo],[data-cmd=treino_redes]").forEach(b => b.hidden = true); // criaria um cliente inventado no meio dos reais
   pintarReal(cli);
   const msg = (t, ruim) => { const m = $("#t-msg"); m.textContent = t; m.className = ruim ? "erro" : ""; };
   document.querySelectorAll("[data-abre]").forEach(a => a.addEventListener("click", e => { if (innerWidth < 700) return; // no celular abre na mesma aba

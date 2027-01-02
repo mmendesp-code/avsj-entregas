@@ -1415,6 +1415,8 @@ async function telaMontar() {
   const nomeC = c => `${dataBR(c.data)} · ${esc(c.regiao || "carga " + c.id)} · ${esc(c.placa ? inic(c.placa) : "sem veículo")}`;
   const equis = dias.map(d => sugerirEquilibrio((abertas || []).filter(c => c.data === d), capDe, coord)).filter(q => q.sug.length);
   const sugs = equis.flatMap(q => q.sug);
+  // Redes: só o que pode sair na data da viagem escolhida, com os filtros de data e empresa da tela
+  const avRedes = CONFIG.redes ? avaliarRedes(todas.filter(e => (!st.de || diaDoc(e) >= st.de) && (!st.ate || diaDoc(e) <= st.ate) && (!st.empresa || String(e.empresa_id) === st.empresa) && (!e.saida_prevista || e.saida_prevista === st.viagem)), rotasL, coord, somaCx) : [];
   for (const id of [...st.marcadas]) if (!todas.some(e => e.id === id)) st.marcadas.delete(id);
   const marc = todas.filter(e => st.marcadas.has(e.id));
   const soma = (arr, k) => arr.reduce((t, e) => t + Number(e[k] || 0), 0);
@@ -1431,6 +1433,7 @@ async function telaMontar() {
     <p id="m-novos" hidden><button class="bt sec mini" id="m-ver">Chegaram mudanças do Velis: atualizar a lista</button></p>
     ${alertasPlaca.map(a => `<p class="alerta">Peso por placa da nota: ${a}</p>`).join("")}
     ${equis.length ? htmlEquilibrio({ sug: sugs }, nomeC) : ""}
+    ${htmlRedes(avRedes)}
     <div class="cartao"><div class="fila" style="flex-wrap:wrap">
       <div><label for="m-rota">Rota</label><select id="m-rota"><option value="">Todas as cidades</option>${(rotasL || []).map(r => `<option value="${r.id}" ${String(r.id) === String(st.rota) ? "selected" : ""}>${esc(r.nome)}${r.a_confirmar ? " (a confirmar)" : ""}</option>`).join("")}</select></div>
       <div><label for="m-de">Data de</label><input type="date" id="m-de" value="${st.de}"></div>
@@ -1450,10 +1453,13 @@ async function telaMontar() {
     <details class="cartao" id="m-ret"><summary>Notas marcadas como "cliente retira" (últimos 15 dias)</summary><div id="m-ret-lista" class="pequeno">Carregando…</div></details>`;
   const f = (id, k) => $(id).addEventListener("change", e => { st[k] = e.target.value; desenhar(); });
   f("#m-rota", "rota"); f("#m-de", "de"); f("#m-ate", "ate");
+  tela.querySelectorAll("[data-rede]").forEach(b => b.addEventListener("click", () => { const a = avRedes[Number(b.dataset.rede)], q = b.dataset.quais;
+    st.marcadas = new Set((q === "redes" ? a.redes : q === "comuns" ? a.comuns : [...a.comuns, ...a.redes]).map(e => e.id)); st.rota = ""; st.cidade = ""; st.destino = ""; st.rotaRede = q === "redes" ? a.rotaRede.id : a.rota.id;
+    desenhar(); toast(`${plural(st.marcadas.size, "pedido ou nota marcado", "pedidos e notas marcados")}. Confira o veículo no fim da lista.`); }));
   tela.querySelectorAll("[data-equi]").forEach(b => b.addEventListener("click", async () => { const s = sugs[Number(b.dataset.equi)];
     if (!confirm(`Passar ${s.paradas.length} cliente(s), ${kg(s.kg)}, para a outra carga?\n\n${s.paradas.map(p => "• " + (p.nome || "") + " (" + p.cidade + ", " + kg(p.kg) + ")").join("\n")}`)) return;
     b.disabled = true; try { await passarNotas(s.paradas, s.de.c.id, s.para.c.id); toast("Notas passadas. Confira a ordem no Romaneio das duas cargas."); } catch (er) { toast("Erro: " + er.message); } desenhar(); })); f("#m-cid", "cidade"); f("#m-emp", "empresa");
-  $("#m-viagem").addEventListener("change", e => { st.viagem = e.target.value; pintarVeiculo(); });
+  $("#m-viagem").addEventListener("change", e => { st.viagem = e.target.value; CONFIG.redes ? desenhar() : pintarVeiculo(); });
   // Sugestão de veículo (Marcelo, 01/01/2027): o menor que comporta, fora os da oficina e os já em outra carga do dia. Só sugere: quem monta escolhe.
   const pintarVeiculo = () => { const box = $("#m-vei"), c = (abertas || []).find(x => String(x.id) === String(st.destino || "")), m = todas.filter(e => st.marcadas.has(e.id));
     if (c?.placa || !m.length) { st.placa = ""; box.innerHTML = ""; return; }
@@ -1512,6 +1518,8 @@ async function telaMontar() {
     const seg = sel.filter(e => { const p = situ.get(e.velis_pedido_id); return p && (p.pix === "falta" || p.alerta === 1 && !p.liberado); });
     if (seg.length && !confirm(`Atenção à observação de ${plural(seg.length, "pedido", "pedidos")}:\n\n${seg.map(e => `${docEnt(e)}, ${e.clientes?.nome || ""}: ${situ.get(e.velis_pedido_id).obs}`).join("\n")}\n\nColocar na carga mesmo assim?`)) return;
     const destino = Number(st.destino) || null;
+    // Marcado pelos botões de Redes: a carga nasce na rota sugerida, se tudo que está marcado couber nela
+    const rs = rota ? null : (rotasL || []).find(r => r.id === st.rotaRede), rotaN = rota || (rs && sel.every(e => naRota(rs, e.clientes, rotasL) || rotaDeRede(e.clientes, rotasL) && rs.cidades.includes(semAcentoUp(e.clientes?.cidade))) ? rs : null);
     if (!destino && !viagem) { $("#m-msg").textContent = "Escolha a data da viagem."; return; }
     const outraData = sel.filter(e => e.saida_prevista && e.saida_prevista !== (destino ? (abertas || []).find(c => c.id === destino)?.data : viagem));
     if (outraData.length && !confirm(`${outraData.length} nota(s) marcada(s) estão previstas para sair em outro dia (${[...new Set(outraData.map(e => dataBR(e.saida_prevista)))].join(", ")}). Colocar nesta carga mesmo assim?`)) return;
@@ -1520,10 +1528,10 @@ async function telaMontar() {
     try {
       let base = 0; const jaNaCarga = new Map();
       if (destino) { const { data: ex } = await sb.from("entregas").select("cliente_id,ordem").eq("carga_id", destino); (ex || []).forEach(x => { base = Math.max(base, x.ordem || 0); if (!jaNaCarga.has(x.cliente_id)) jaNaCarga.set(x.cliente_id, x.ordem); }); }
-      else { r = await sb.from("cargas").insert({ data: viagem, placa: st.placa || null, motorista_id: null, ufs: [...new Set(sel.map(e => e.clientes?.uf).filter(Boolean))], regiao: rota ? rota.nome : [...new Set(sel.map(e => e.clientes?.cidade).filter(Boolean))].join(", "), rota_id: rota?.id || null, origem: sel.some(e => e.velis_pedido_id) ? "pedidos" : "xml", criado_por: eu.id }).select("id").single();
+      else { r = await sb.from("cargas").insert({ data: viagem, placa: st.placa || null, motorista_id: null, ufs: [...new Set(sel.map(e => e.clientes?.uf).filter(Boolean))], regiao: rotaN ? rotaN.nome : [...new Set(sel.map(e => e.clientes?.cidade).filter(Boolean))].join(", "), rota_id: rotaN?.id || null, origem: sel.some(e => e.velis_pedido_id) ? "pedidos" : "xml", criado_por: eu.id }).select("id").single();
         if (r.error) throw r.error; }
-      const rotaC = rota || (destino ? (rotasL || []).find(r => r.id === (abertas || []).find(c => c.id === destino)?.rota_id) : null);
-      const ord = rotaC ? [...sel].sort((a, b) => compararRota(rotaC)(a.clientes, b.clientes)) : [...sel].sort((a, b) => ((a.clientes?.cidade || "") + (a.clientes?.bairro || "") + (a.clientes?.nome || "")).localeCompare((b.clientes?.cidade || "") + (b.clientes?.bairro || "") + (b.clientes?.nome || "")));
+      const rotaC = rotaN || (destino ? (rotasL || []).find(r => r.id === (abertas || []).find(c => c.id === destino)?.rota_id) : null);
+      const ord = CONFIG.redes && sel.some(e => rotaDeRede(e.clientes, rotasL)) ? ordenarRedes(sel, rotaC, rotasL, coord) : rotaC ? [...sel].sort((a, b) => compararRota(rotaC)(a.clientes, b.clientes)) : [...sel].sort((a, b) => ((a.clientes?.cidade || "") + (a.clientes?.bairro || "") + (a.clientes?.nome || "")).localeCompare((b.clientes?.cidade || "") + (b.clientes?.bairro || "") + (b.clientes?.nome || "")));
       const ordemCli = new Map(jaNaCarga); ord.forEach(e => { if (!ordemCli.has(e.cliente_id)) { base += 10; ordemCli.set(e.cliente_id, base); } });
       for (const [cid, ordem] of ordemCli) { const ids = sel.filter(e => e.cliente_id === cid).map(e => e.id);
         const { error } = await sb.from("entregas").update({ carga_id: r.data.id, ordem }).in("id", ids).is("carga_id", null);
@@ -1691,6 +1699,52 @@ function htmlEquilibrio(eq, nomeC) {
       : `<div style="border-top:1px solid #ddd;padding:.5em 0"><p><b>${nomeC(s.de.c)}</b> passou de ${kg(s.de.cap)}${s.de.capReal ? "" : " (estimativa de um Bongo)"} → passar <b>${s.paradas.length} cliente(s), ${kg(s.kg)}</b> para <b>${nomeC(s.para.c)}</b> (~${num(s.km, 0)} km entre as rotas), que fica com ${kg(s.para.peso)} de ${kg(s.para.cap)}.</p>
         <ul class="pequeno">${s.paradas.map(p => `<li>${esc(p.nome || "")} · ${esc(p.cidade)} · ${kg(p.kg)} · ${p.notas.map(esc).join(", ")}</li>`).join("")}</ul>
         <button class="bt sec mini" data-equi="${i}">Passar estas notas</button></div>`).join("")}</div>`; }
+
+// ---------- Redes: separar só quando compensa (só onde CONFIG.redes liga) ----------
+// Regra escolhida pelo Marcelo em 02/01/2027: rede vai em carga própria quando a carga junta passaria do peso, das caixas ou de 10 horas.
+// Se couber, vai junto, com a rede no fim da rota. Peso e caixas: referência de um Bongo.
+// Jornada é estimativa: km = linha reta x 1,3, 60 km/h, 10 min por parada comum e 45 min por rede (suposição, a espera nunca foi medida).
+const REDE = { base: "CRUZEIRO", kmh: 60, minComum: 10, minRede: 45, horas: 10 };
+const rotaDeRede = (cli, rotas) => (rotas || []).find(r => r.ativo && (r.cnpjs || []).length && naRota(r, cli, rotas)) || null;
+// Volta saindo da base e indo sempre à cidade mais perto. Devolve null se faltar coordenada de alguma cidade
+function kmVolta(cidades, coord) {
+  const base = coord.get(REDE.base), falta = [...new Set(cidades.map(semAcentoUp))].map(c => coord.get(c)); if (!base || falta.some(c => !c)) return null;
+  let em = base, km = 0; while (falta.length) { falta.sort((a, b) => kmReta(em, a) - kmReta(em, b)); const p = falta.shift(); km += kmReta(em, p); em = p; }
+  return (km + kmReta(em, base)) * FATOR_ESTRADA; }
+function medirCarga(ents, rotas, coord, cxDe) {
+  const cli = new Map(ents.map(e => [e.cliente_id, e.clientes])), redes = [...cli.values()].filter(c => rotaDeRede(c, rotas)).length, km = kmVolta([...cli.values()].map(c => c?.cidade || ""), coord);
+  return { kg: ents.reduce((t, e) => t + Number(e.peso_calc_kg || 0), 0), cx: cxDe(ents), clientes: cli.size, redes, semPeso: ents.filter(e => e.itens_sem_peso).length,
+    horas: km == null ? null : km / REDE.kmh + ((cli.size - redes) * REDE.minComum + redes * REDE.minRede) / 60 }; }
+// Uma linha por rota de cidade com loja de rede na fila. Rede que já segue a rota da cidade (litoral) não entra: naRota a deixa lá.
+function avaliarRedes(fila, rotas, coord, cxDe) {
+  const limCx = limiteCaixasSm({ descricao: "Bongo" }), out = [], vistas = new Set();
+  // Cidade em duas rotas (Paraibuna): a rede fica na principal, e a do litoral é a alternativa
+  const porCidade = (rotas || []).filter(r => r.ativo && !(r.cnpjs || []).length).sort((a, b) => !!(a.cidades_vencem_redes || []).length - !!(b.cidades_vencem_redes || []).length);
+  for (const r of porCidade) {
+    const redes = fila.filter(e => !vistas.has(e.id) && rotaDeRede(e.clientes, rotas) && (r.cidades.includes(semAcentoUp(e.clientes?.cidade)) || (r.ufs || []).includes((e.clientes?.uf || "").toUpperCase())));
+    if (!redes.length) continue; redes.forEach(e => vistas.add(e.id));
+    const comuns = fila.filter(e => naRota(r, e.clientes, rotas)), junto = medirCarga([...comuns, ...redes], rotas, coord, cxDe), motivos = [];
+    if (junto.kg > REF_BONGO) motivos.push(`${kg(junto.kg)}, acima dos ${kg(REF_BONGO)} de um Bongo`);
+    if (junto.cx > limCx) motivos.push(`${num(junto.cx, 0)} caixas de pão, acima das ${limCx} de um Bongo`);
+    if (junto.horas > REDE.horas) motivos.push(`cerca de ${num(junto.horas, 1)} horas de viagem, acima de ${REDE.horas}`);
+    out.push({ rota: r, rotaRede: rotaDeRede(redes[0].clientes, rotas), redes, comuns, junto, soRedes: medirCarga(redes, rotas, coord, cxDe), soComuns: medirCarga(comuns, rotas, coord, cxDe), motivos, separar: !comuns.length || motivos.length > 0 });
+  }
+  return out; }
+// Rede no fim da rota; numa carga só de rede, a cidade mais perto da base primeiro (a rota Redes não tem cidades em ordem)
+function ordenarRedes(ents, rota, rotas, coord) {
+  const eRede = e => !!rotaDeRede(e.clientes, rotas), b = coord.get(REDE.base), perto = e => { const c = coord.get(semAcentoUp(e.clientes?.cidade)); return b && c ? kmReta(b, c) : 9999; };
+  const so = ents.every(eRede); return [...ents].sort((x, y) => eRede(x) - eRede(y) || (so ? perto(x) - perto(y) : 0) || (rota ? compararRota(rota)(x.clientes, y.clientes) : 0)); }
+function htmlRedes(av) {
+  if (!av.length) return "";
+  const m = x => `${plural(x.clientes, "cliente", "clientes")}, ${kg(x.kg)}${x.cx ? `, ${num(x.cx, 0)} caixas` : ""}${x.horas == null ? "" : `, cerca de ${num(x.horas, 1)} h`}`;
+  const bt = (i, q, t, sec) => `<button class="bt mini ${sec ? "sec" : ""}" data-rede="${i}" data-quais="${q}">${t}</button>`;
+  return `<div class="cartao" id="m-redes"><h2 style="margin-top:0">Redes na fila</h2><p class="pequeno">Rede demora a receber. O app só sugere: os botões marcam as notas na lista, e quem monta decide.</p>
+    ${av.map((a, i) => `<div style="border-top:1px solid #ddd;padding:.5em 0"><p><b>${esc(a.rota.nome)}: ${!a.comuns.length ? "só tem rede, carga própria" : a.separar ? "separar as redes" : "pode ir junto, com a rede no fim da rota"}</b></p>
+      ${a.motivos.length && a.comuns.length ? `<p class="pequeno">Junto daria ${a.motivos.map(esc).join("; ")}.</p>` : ""}${!a.comuns.length && a.motivos.length ? `<p class="alerta pequeno">Mesmo só com rede: ${a.motivos.map(esc).join("; ")}. Pode precisar de mais de um caminhão.</p>` : ""}
+      ${a.junto.semPeso ? `<p class="alerta pequeno">${plural(a.junto.semPeso, "pedido tem", "pedidos têm")} item sem peso: a carga real é maior.</p>` : ""}${a.junto.horas == null ? `<p class="alerta pequeno">Há cidade sem distância cadastrada: a jornada ficou fora da conta.</p>` : ""}
+      <p class="pequeno">Redes: ${m(a.soRedes)}.${a.comuns.length ? `<br>Outros clientes: ${m(a.soComuns)}.<br>Tudo junto: ${m(a.junto)}.` : ""}</p>
+      <div class="fatb">${a.comuns.length ? a.separar ? bt(i, "redes", "Marcar só as redes") + bt(i, "comuns", "Marcar os outros") + bt(i, "tudo", "Marcar tudo junto", 1) : bt(i, "tudo", "Marcar tudo junto") + bt(i, "redes", "Marcar só as redes", 1) + bt(i, "comuns", "Marcar os outros", 1) : bt(i, "redes", "Marcar as redes")}</div></div>`).join("")}
+    <p class="pequeno">Horas estimadas, com ${REDE.minRede} min por rede e ${REDE.minComum} por cliente comum. Essa espera ainda não foi medida.</p></div>`; }
 
 // ---------- Veículos e pesos (gestores) ----------
 async function telaPesos() {
