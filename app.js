@@ -1209,9 +1209,10 @@ async function telaImportar() {
 const PRODUTOS_SM = [["T2", /TR?A?D.*240/, "P. Alho Trd 240 g", 2.4], ["PP", /PEPP/, "P. Pepperoni 240 g", 2.4], ["B3", /BO?L.*TR?A?D.*300|ALHO BO?L/, "P. Alho Bol Trd 300 g", 3], ["DB", /DOCE/, "P. Doce Bolinha 300 g", 3],
   ["PD", /PURU.*DEFUM/, "Pururuca Defumada 20x40 g", 0.8], ["PL", /PURU.*LIM/, "Pururuca Limão 20x40 g", 0.8], ["PU", /PURU.*(PRONT|TRAD)/, "Pururuca Tradicional 20x40 g", 0.8],
   ["FP", /^FA.*PIC/, "Farofa Pic 20x200 g", 4], ["FT", /^FA.*TR?A?D/, "Farofa Trd 20x200 g", 4], ["PC", /CEB/, "Pão de cebola", null], ["P4", /PIC.*400/, "P. Alho Pic 400 g", 4], ["T4", /TR?A?D.*400/, "P. Alho Trd 400 g", 4]];
-function itemSm(nome, cx) { const t = semAcentoUp(nome).replace(/\s+/g, " ").trim(), p = PRODUTOS_SM.find(x => x[1].test(t)); return p ? { codigo: p[0], nome: p[2], cx, kg: p[3] == null ? null : Math.round(cx * p[3] * 1000) / 1000 } : { codigo: t.slice(0, 20), nome: String(nome).trim(), cx, kg: null, novo: true }; }
+function itemSm(nome, cx) { nome = String(nome).replace(/^\s*Qtde\.?\s*/i, ""); const t = semAcentoUp(nome).replace(/\s+/g, " ").trim(), p = PRODUTOS_SM.find(x => x[1].test(t)); return p ? { codigo: p[0], nome: p[2], cx, kg: p[3] == null ? null : Math.round(cx * p[3] * 1000) / 1000 } : { codigo: t.slice(0, 20), nome: String(nome).trim(), cx, kg: null, novo: true }; }
 const dataDe = t => { const m = String(t || "").match(/(\d{2})\/(\d{2})\/(\d{4})/); return m ? `${m[3]}-${m[2]}-${m[1]}` : null; };
 const numBr = t => { const v = String(t || "").trim(); return v === "" ? 0 : Number(v.includes(",") ? v.replace(/\./g, "").replace(",", ".") : v); };
+const codSm = t => { const v = String(t || "").trim().split(/[\/-]/).map(x => x.trim().replace(/^0+(?=.)/, "")).join("/"); return /^\w+\/\w+$/.test(v) ? v : null; }; // código/loja: 503719-0001 nos pedidos, 503719/0001 nas notas
 function lerPortalSm(html) {
   const doc = new DOMParser().parseFromString(html, "text/html"), pedidos = [], notas = [], erros = []; let tabPed = 0;
   doc.querySelectorAll("br").forEach(b => b.replaceWith("\n"));
@@ -1224,21 +1225,21 @@ function lerPortalSm(html) {
       if (ehPed) { if (c.length < 13) continue; const ped = (linhas(c[0])[0] || "").split(" ")[0]; if (!ped || /^TOTAL/i.test(ped)) continue;
         const prod = linhas(c[11]), q = linhas(c[12]).map(numBr), cnpj = txt(c[7]).replace(/\D/g, ""), uf = txt(c[8]).toUpperCase(), cidade = semAcentoUp(txt(c[9])), m = tr.textContent.replace(/\s+/g, " ").match(/para faturar em\s*(\d{2}\/\d{2}\/\d{4})/i), lib = tabPed === 1 && !m;
         if (![11, 14].includes(cnpj.length) || !/^[A-Z]{2}$/.test(uf) || !cidade || !prod.length || prod.length !== q.length || q.some(x => !(x > 0)) || !lib && !m) { erros.push("Pedido " + ped); continue; }
-        pedidos.push({ pedido: ped, cliente: txt(c[5]), cnpj, cidade, uf, liberado: lib, previsto: m ? dataDe(m[1]) : null, itens: prod.map((n, i) => itemSm(n, q[i])) }); }
+        pedidos.push({ pedido: ped, codigo: codSm(txt(c[4])), cliente: txt(c[5]), cnpj, cidade, uf, liberado: lib, previsto: m ? dataDe(m[1]) : null, itens: prod.map((n, i) => itemSm(n, q[i])) }); }
       else { if (c.length !== cab.length) continue; const nota = txt(c[0]).split(/[\/\- ]/)[0].replace(/^0+/, ""); if (!/^\d{3,9}$/.test(nota)) continue;
-        const emissao = dataDe(txt(c[3])), codigo = txt(c[4]).split("/").map(x => x.trim().replace(/^0+(?=.)/, "")).join("/"), itens = [];
+        const emissao = dataDe(txt(c[3])), codigo = codSm(txt(c[4])), itens = [];
         for (let i = 8; i < c.length - 1; i++) { const v = numBr(txt(c[i])); if (v > 0) itens.push(itemSm(cab[i], v)); else if (Number.isNaN(v)) itens.length = 0, i = c.length; }
-        if (!emissao || !/^\w+\/\w+$/.test(codigo) || !txt(c[5]) || !itens.length) { erros.push("Nota " + nota); continue; }
+        if (!emissao || !codigo || !txt(c[5]) || !itens.length) { erros.push("Nota " + nota); continue; }
         notas.push({ nota, tipo: txt(c[1]).slice(0, 1).toUpperCase() || "V", emissao, codigo, cliente: txt(c[5]), itens }); } } }
-  return { pedidos, notas, erros, tabPed };
+  return { pedidos, notas, erros, vazio: !pedidos.length && !notas.length && !erros.length && /NAO HA PEDIDOS A FATURAR/.test(semAcentoUp(doc.body.textContent).replace(/\s+/g, " ")) };
 }
 const htmlPortalSm = () => `<div class="cartao"><h2 style="margin-top:0">Santa Massa: colar a tela do portal</h2>
-  <p class="pequeno">No portal, abra <b>notas emitidas</b>, aperte Ctrl+A e Ctrl+C, clique na caixa abaixo e aperte Ctrl+V. Depois faça o mesmo com <b>pedidos a faturar</b>. Copie sempre a lista inteira: o que não vier sai da previsão.</p>
+  <p class="pequeno">No portal, abra <b>notas emitidas</b>, aperte Ctrl+A e Ctrl+C, clique na caixa abaixo e aperte Ctrl+V. Depois faça o mesmo com <b>pedidos a faturar</b>. Copie sempre a lista inteira, sem filtro: o que não vier sai da previsão.</p>
   <label for="sm-cola">Cole aqui</label><textarea id="sm-cola" rows="2" placeholder="Ctrl+V"></textarea><div id="sm-prev"></div></div>`;
 function ligarPortalSm() {
   const cx = $("#sm-cola"); if (!cx) return; const prev = $("#sm-prev");
   cx.addEventListener("paste", async ev => { ev.preventDefault(); const html = ev.clipboardData.getData("text/html"), d = html ? lerPortalSm(html) : null; cx.value = "";
-    if (!d || !d.pedidos.length && !d.notas.length) { prev.innerHTML = `<p class="alerta">${d?.erros.length ? `Achei a lista, mas não entendi as linhas (${esc(d.erros.slice(0, 5).join(", "))}). A tela do portal pode ter mudado.` : "Não achei a lista de pedidos nem a de notas. Copie a tela inteira do portal, com Ctrl+A e Ctrl+C."} Nada foi gravado.</p>`; return; }
+    if (!d || !d.pedidos.length && !d.notas.length && !d.vazio) { prev.innerHTML = `<p class="alerta">${d?.erros.length ? `Achei a lista, mas não entendi as linhas (${esc(d.erros.slice(0, 5).join(", "))}). A tela do portal pode ter mudado.` : "Não achei a lista de pedidos nem a de notas. Copie a tela inteira do portal, com Ctrl+A e Ctrl+C."} Nada foi gravado.</p>`; return; }
     prev.innerHTML = `<p class="carregando">Conferindo…</p>`;
     try { await previaPortalSm(d, prev); } catch (e) { console.warn(e); prev.innerHTML = `<p class="alerta">Não consegui conferir: ${esc(e.message)}. Nada foi gravado.</p>`; } });
 }
@@ -1249,10 +1250,11 @@ async function previaPortalSm(d, prev) {
   const falta = [...new Map(d.notas.filter(n => !n.cidade).map(n => [n.codigo, n.cliente])).entries()], dias = [...new Set(d.notas.map(n => n.emissao))].sort();
   const novos = [...new Set([...d.pedidos, ...d.notas].flatMap(x => x.itens.filter(i => i.novo).map(i => i.nome)))], somaCx = l => l.reduce((t, x) => t + x.itens.reduce((a, i) => a + i.cx, 0), 0), caixasBr = l => { const v = Math.round(somaCx(l) * 100) / 100; return num(v, v % 1 ? 1 : 0); };
   const lib = d.pedidos.filter(p => p.liberado), ag = d.pedidos.filter(p => !p.liberado), cidades = [...AREA_SM].filter(c => c !== "SAO LUIZ DO PARAITINGA").sort();
-  const { data: antes } = await sb.from(d.pedidos.length ? "pedidos_sm" : "notas_sm").select(d.pedidos.length ? "pedido" : "nota,emissao").is("saiu_em", null).limit(3000);
-  const vem = new Set(d.pedidos.length ? d.pedidos.map(p => p.pedido) : d.notas.map(n => n.nota)), somem = (antes || []).filter(x => d.pedidos.length ? !vem.has(x.pedido) : dias.includes(x.emissao) && !vem.has(x.nota)).length;
+  const ehPed = d.pedidos.length > 0 || d.vazio;
+  const { data: antes } = await sb.from(ehPed ? "pedidos_sm" : "notas_sm").select(ehPed ? "pedido" : "nota,emissao").is("saiu_em", null).limit(3000);
+  const vem = new Set(ehPed ? d.pedidos.map(p => p.pedido) : d.notas.map(n => n.nota)), somem = (antes || []).filter(x => ehPed ? !vem.has(x.pedido) : dias.includes(x.emissao) && !vem.has(x.nota)).length;
   const bloq = d.erros.length > 0;
-  prev.innerHTML = `${d.pedidos.length ? `<p><b>${plural(lib.length, "pedido", "pedidos")} a faturar</b> (${caixasBr(lib)} caixas) e <b>${plural(ag.length, "agendado", "agendados")}</b> (${caixasBr(ag)} caixas)${ag.length ? ": " + [...new Set(ag.map(p => p.previsto))].sort().map(x => `${ag.filter(p => p.previsto === x).length} para ${dataBR(x).slice(0, 5)}`).join(", ") : ""}.</p>` : ""}
+  prev.innerHTML = `${d.vazio ? "<p><b>O portal diz que não há pedidos a faturar.</b> Se você filtrou a lista, limpe o filtro e copie de novo.</p>" : ""}${d.pedidos.length ? `<p><b>${plural(lib.length, "pedido", "pedidos")} a faturar</b> (${caixasBr(lib)} caixas) e <b>${plural(ag.length, "agendado", "agendados")}</b> (${caixasBr(ag)} caixas)${ag.length ? ": " + [...new Set(ag.map(p => p.previsto))].sort().map(x => `${ag.filter(p => p.previsto === x).length} para ${dataBR(x).slice(0, 5)}`).join(", ") : ""}.</p>` : ""}
     ${dias.map(x => { const l = d.notas.filter(n => n.emissao === x); return `<p><b>${plural(l.length, "nota emitida", "notas emitidas")}</b> em ${dataBR(x)} (${caixasBr(l)} caixas).</p>`; }).join("")}
     ${somem ? `<p class="pequeno">${plural(somem, "item que estava no app não veio", "itens que estavam no app não vieram")} nesta tela e ${somem === 1 ? "sai" : "saem"} da previsão. É o normal quando o pedido vira nota.</p>` : ""}
     ${novos.length ? `<p class="alerta">Produto sem peso cadastrado: ${novos.map(esc).join(", ")}. Entra na previsão pelas caixas, sem o peso.</p>` : ""}
@@ -1262,10 +1264,10 @@ async function previaPortalSm(d, prev) {
   $("#sm-ok")?.addEventListener("click", async ev => { const esc2 = Object.fromEntries([...prev.querySelectorAll("[data-smc]")].map(x => [x.dataset.smc, x.value]));
     if (Object.values(esc2).some(v => !v)) { $("#sm-msg").textContent = "Escolha a cidade de todos os clientes."; return; }
     ev.target.disabled = true; const limpa = l => l.map(({ novo, ...i }) => i), feito = [];
-    try { if (d.pedidos.length) feito.push(await rpcDados("sm_portal_pedidos", { p: d.pedidos.map(p => ({ ...p, itens: limpa(p.itens) })) }));
+    try { if (ehPed) feito.push(await rpcDados("sm_portal_pedidos", { p: d.pedidos.map(p => ({ ...p, itens: limpa(p.itens) })) }));
       for (const x of dias) feito.push(await rpcDados("sm_portal_notas", { p_dia: x, p: d.notas.filter(n => n.emissao === x).map(n => ({ ...n, cidade: n.cidade || esc2[n.codigo], uf: n.uf || "SP", itens: limpa(n.itens) })) }));
       await atualizarFila(true);
-      prev.innerHTML = `<p><b>Gravado:</b> ${feito.map(esc).join("; ")}.</p>${d.pedidos.length ? "" : `<p class="alerta">Agora cole os <b>pedidos a faturar</b>, para o pedido que virou nota não contar duas vezes.</p>`}<p><button class="bt sec" id="sm-prever">Ver a previsão de carga</button></p>`;
+      prev.innerHTML = `<p><b>Gravado:</b> ${feito.map(esc).join("; ")}.</p>${ehPed ? "" : `<p class="alerta">Agora cole os <b>pedidos a faturar</b>, para o pedido que virou nota não contar duas vezes.</p>`}<p><button class="bt sec" id="sm-prever">Ver a previsão de carga</button></p>`;
       $("#sm-prever").addEventListener("click", () => { aba = "cargasteste"; montarAbas(); desenhar(); }); }
     catch (e) { console.warn(e); $("#sm-msg").textContent = (feito.length ? "Gravou só uma parte (" + feito.join("; ") + "). " : "Não gravou. ") + e.message; ev.target.disabled = false; } });
 }

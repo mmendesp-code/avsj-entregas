@@ -19,11 +19,23 @@ begin
     where coalesce(c.cidade, n.cidade) is not null);
 end $$;
 
+-- Lista vazia só chega aqui quando a tela do portal diz "não há pedidos a faturar": todos saem da previsão
 create or replace function public.sm_portal_pedidos(p jsonb) returns text language plpgsql security definer set search_path to '' as $$
+declare s int; r text;
 begin
   perform privado.exigir_papel('gestor', 'logistica');
+  if jsonb_typeof(p) is distinct from 'array' then raise exception 'Leitura vazia: nada foi alterado'; end if;
+  if jsonb_array_length(p) = 0 then
+    update public.pedidos_sm set saiu_em = now() where saiu_em is null; get diagnostics s = row_count;
+    r := 'nenhum pedido a faturar; ' || s || ' saíram da lista';
+    update public.sincronizacoes set ultima_ok = now(), ultima_tentativa = now(), resultado = r where nome = 'pedidos_sm';
+    return r;
+  end if;
   if exists (select 1 from jsonb_array_elements(p) x where coalesce(x->>'pedido', '') = '' or coalesce(x->>'cliente', '') = '' or coalesce(x->>'cidade', '') = '' or jsonb_array_length(coalesce(x->'itens', '[]'::jsonb)) = 0
       or (not coalesce((x->>'liberado')::boolean, true) and x->>'previsto' is null)) then raise exception 'Há pedido sem número, cliente, cidade, itens ou data'; end if;
+  insert into public.sm_clientes (codigo, nome, cnpj, cidade, uf)
+    select distinct on (x->>'codigo') x->>'codigo', x->>'cliente', nullif(x->>'cnpj', ''), x->>'cidade', coalesce(nullif(x->>'uf', ''), 'SP') from jsonb_array_elements(p) x where coalesce(x->>'codigo', '') <> ''
+    on conflict (codigo) do update set nome = excluded.nome, cnpj = coalesce(excluded.cnpj, sm_clientes.cnpj), cidade = excluded.cidade, uf = excluded.uf, atualizado_em = now();
   return privado.sm_gravar_leitura(p);
 end $$;
 
