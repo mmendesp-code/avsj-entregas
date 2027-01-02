@@ -1172,12 +1172,15 @@ function barraOcupacao(peso, cap) {
 // ---------- Importar notas (gestores) ----------
 async function telaImportar() {
   tela.innerHTML = `<h1>Importar notas</h1>
-    <p class="sub">Os pedidos do Velis já entram sozinhos em <b>Montar carga</b>. Use o XML para o que não veio por lá: nota lançada direto no K2 ou nota da Santa Massa que ficou de fora. Se o pedido já estiver no app, o XML só completa os dados dele.</p>
-    <div class="cartao"><label for="imp-arq">Arquivos XML</label><input id="imp-arq" type="file" accept=".xml,text/xml" multiple></div>
+    <p class="sub">Os pedidos do Velis já entram sozinhos em <b>Montar carga</b>. Use o XML para o que não veio por lá: as notas da Santa Massa e a nota lançada direto no K2. Da Santa Massa, mande o ZIP de notas do portal inteiro: o app lê só os XMLs e pula nota repetida. Se o pedido já estiver no app, o XML só completa os dados dele.</p>
+    <div class="cartao"><label for="imp-arq">ZIP de notas ou arquivos XML</label><input id="imp-arq" type="file" accept=".zip,.xml,text/xml" multiple></div>
     <div id="imp-prev"></div>`;
   $("#imp-arq").addEventListener("change", async e => {
     const notas = [], erros = [];
-    for (const f of e.target.files) { try { notas.push(lerNFe(await f.text(), f.name)); } catch (er) { erros.push(er.message); } }
+    $("#imp-prev").innerHTML = `<p class="carregando">Lendo…</p>`;
+    const lidas = new Set();
+    for (const f of e.target.files) { let xs; try { xs = /\.zip$/i.test(f.name) ? await abrirZip(f) : [{ nome: f.name, texto: await f.text() }]; if (!xs.length) throw new Error(f.name + ": nenhum XML dentro do ZIP"); } catch (er) { erros.push(er.message); continue; }
+      for (const x of xs) { try { const n = lerNFe(x.texto, x.nome); if (!lidas.has(n.chave)) { lidas.add(n.chave); notas.push(n); } } catch (er) { erros.push(er.message); } } }
     const emp = Object.fromEntries(empresas.filter(x => x.cnpj).map(x => [x.cnpj, x]));
     const validas = [];
     for (const n of notas) {
@@ -1195,8 +1198,11 @@ async function telaImportar() {
     validas.sort((a, b) => (a.emissao + a.cidade + a.nome).localeCompare(b.emissao + b.cidade + b.nome));
     const { casa, duvida } = await casarXml(validas, ja);
     const novas = validas.filter(n => !ja[n.chave] && !casa.has(n.chave));
+    const velhas = novas.filter(n => n.emissao < addDias(hoje(), -4)), fora = novas.filter(n => n.empresa.codigo === "santa_massa" && !naAreaSm(n));
     $("#imp-prev").innerHTML = `${erros.length ? `<div class="cartao"><b>Fora da importação (${erros.length})</b><p class="pequeno">${erros.map(esc).join("<br>")}</p></div>` : ""}
       ${validas.length ? `<div class="cartao"><b>${novas.length} notas novas</b>${casa.size ? ` · ${casa.size} de pedidos que já estão no app (entram no mesmo lugar, sem repetir)` : ""}${duvida.size ? `<p class="alerta">${plural(duvida.size, "nota é", "notas são")} de cliente com pedido no app, mas com produtos diferentes: ${[...duvida].map(([ch, e]) => `NF ${esc(validas.find(n => n.chave === ch).nNF)} e ${esc(docEnt(e))}`).join("; ")}. Se for a mesma venda, informe a nota em Pode faturar antes de importar, para não carregar em dobro.</p>` : ""}${validas.length - novas.length - casa.size ? ` · ${validas.length - novas.length - casa.size} já estavam no app (só completo itens e dados que faltarem)` : ""}
+      ${velhas.length ? `<p class="alerta">${plural(velhas.length, "nota nova foi emitida", "notas novas foram emitidas")} há mais de 4 dias. Se a mercadoria já foi entregue sem o app, não importe: ela entraria como pendente em Montar carga.</p>` : ""}
+      ${fora.length ? `<p class="alerta">Santa Massa fora da nossa área (Lavrinhas a Taubaté, Cunha, São Luís do Paraitinga e região de Campos do Jordão): ${fora.map(n => `NF ${esc(n.nNF)}, ${esc(n.nome)}, ${esc(n.cidade)}`).join("; ")}. Confira antes de pôr na carga.</p>` : ""}
       <div class="scroll"><table><thead><tr><th>Emp.</th><th>Emissão</th><th>NF</th><th>Cliente</th><th>Cidade</th><th class="v">Valor</th><th></th></tr></thead><tbody>
       ${validas.map(n => `<tr><td><b>${esc(sigla(n.empresa))}</b></td><td>${dataBR(n.emissao)}</td><td>${esc(n.nNF)}</td><td>${esc(n.nome)}</td><td>${esc(n.cidade)}/${esc(n.uf)}</td><td class="v">${brl(n.valor)}</td><td class="pequeno">${ja[n.chave] ? (ja[n.chave].carga_id ? "já em carga" : "já importada") : casa.has(n.chave) ? esc(casa.get(n.chave).velis_pedido_id ? "do pedido " + (casa.get(n.chave).pedido_k2 || "") : "já na fila") : "nova"}</td></tr>`).join("")}
       </tbody></table></div><p class="erro" id="imp-msg"></p><button class="bt" id="imp-ok">Importar</button></div>` : `<p class="vazio">Nenhuma nota válida.</p>`}`;
@@ -1211,6 +1217,10 @@ async function telaImportar() {
     });
   });
 }
+// Área em que representamos a Santa Massa (Marcelo, 01/01/2027). Só avisa: a nota já emitida continua podendo ser importada.
+const AREA_SM = new Set(["LAVRINHAS", "CRUZEIRO", "CACHOEIRA PAULISTA", "CANAS", "LORENA", "PIQUETE", "GUARATINGUETA", "APARECIDA", "POTIM", "ROSEIRA", "PINDAMONHANGABA", "TREMEMBE", "TAUBATE",
+  "CUNHA", "SAO LUIS DO PARAITINGA", "SAO LUIZ DO PARAITINGA", "CAMPOS DO JORDAO", "SAO BENTO DO SAPUCAI", "SANTO ANTONIO DO PINHAL"]);
+const naAreaSm = n => n.uf === "SP" && AREA_SM.has(String(n.cidade || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().trim());
 const semZero = n => String(n || "").replace(/^0+/, "");
 // XML x o que já está no app sem chave: mesma nota; ou, na Avícola, mesmo cliente, mesmos produtos e quantidade parecida (o pesável muda na balança)
 async function casarXml(notas, ja) {
@@ -1367,12 +1377,12 @@ async function telaVolta() {
     ${r.viagens.map(v => { const aberto = telaVolta.ab?.has(v.id) ?? (!!v.chegou_em || v.data < hj); return `<details class="cartao" data-v="${v.id}" ${aberto ? "open" : ""}><summary><b>${nomeCarga(v)}</b><div class="pequeno">${v.fechada_em ? "Viagem já fechada, com nota nova para decidir" : v.chegou_em ? "Chegou às " + horaBR(v.chegou_em) : v.saiu_em ? "Ainda na rua, saiu às " + horaBR(v.saiu_em) : "Sem registro de saída"} · ${v.entregues} de ${v.total} entregues${v.com_vendedor ? ` · ${v.com_vendedor} com o vendedor` : ""}${v.abertas ? ` · <b>${plural(v.abertas, "nota para decidir", "notas para decidir")}</b>` : ""}</div></summary>
       ${v.notas.map(nota).join("") || `<p>Tudo entregue, nada voltou.</p>`}
       ${g && !v.fechada_em ? `<button class="bt" data-fecha="${v.id}" ${v.abertas ? "disabled" : ""}>Fechar a viagem</button>${v.abertas ? `<p class="pequeno">Para fechar, falta decidir ${plural(v.abertas, "nota", "notas")}.</p>` : ""}` : ""}</details>`; }).join("") || `<p class="vazio">Nenhuma viagem para fechar.</p>`}
-    ${r.acertos?.length ? `<h2>Para acertar no K2 (${r.acertos.length})</h2><p class="pequeno">O app não mexe no K2: faça a devolução ou o cancelamento lá e marque aqui.</p>${r.acertos.map(a => `<div class="cartao"><b>${a.destino === "cancelar" ? "Cancelar" : "Devolver"}: ${esc(a.doc)}</b> · ${esc(a.cliente)}, ${esc(a.cidade || "")}<p class="pequeno">${itensTxt(a.voltou) || (a.voltou?.length ? "Nada voltou: a mercadoria faltou na conferência." : "Nota inteira")}</p><div class="fila"><button class="bt sec" data-ac="${a.id}">Já acertei no K2</button><button class="link" data-desf="${a.id}">mudar o destino</button></div></div>`).join("")}` : ""}`;
+    ${r.acertos?.length ? `<h2>Notas para acertar (${r.acertos.length})</h2><p class="pequeno">O app não mexe no K2 nem no portal da Santa Massa: peça ou faça a devolução ou o cancelamento lá e marque aqui.</p>${r.acertos.map(a => `<div class="cartao"><b>${a.destino === "cancelar" ? "Cancelar" : "Devolver"}: ${a.sigla ? esc(a.sigla) + " " : ""}${esc(a.doc)}</b> · ${esc(a.cliente)}, ${esc(a.cidade || "")}<p class="pequeno">${itensTxt(a.voltou) || (a.voltou?.length ? "Nada voltou: a mercadoria faltou na conferência." : "Nota inteira")}</p><div class="fila"><button class="bt sec" data-ac="${a.id}">${a.sigla === "SM" ? "Já acertei com a Santa Massa" : "Já acertei no K2"}</button><button class="link" data-desf="${a.id}">mudar o destino</button></div></div>`).join("")}` : ""}`;
   const faz = async (b, fn, args, msg) => { b.disabled = true; const er = await chamarPz(fn, args); if (er) { erroPz(er); if (!er.code) { b.disabled = false; return; } } else if (msg) toast(msg);
     const y = scrollY; telaVolta.ab = new Set([...tela.querySelectorAll("details[data-v][open]")].map(d => Number(d.dataset.v))); await telaVolta().catch(e => { console.warn(e); b.disabled = false; }); scrollTo(0, y); };
   tela.querySelectorAll("[data-marca]").forEach(b => b.addEventListener("click", () => faz(b, "volta_marcar", { p_entrega: Number(b.dataset.n), p_entregue: b.dataset.marca === "1" })));
   tela.querySelectorAll("[data-conf]").forEach(f => f.addEventListener("submit", e => { e.preventDefault(); faz(f.querySelector("button"), "volta_conferir", { p_entrega: Number(f.dataset.conf), p_itens: [...f.querySelectorAll("[data-i]")].map(i => ({ n: Number(i.dataset.i), qtd: Number(i.value) })) }); }));
-  tela.querySelectorAll("[data-dest]").forEach(b => b.addEventListener("click", () => faz(b, "volta_decidir", { p_entrega: Number(b.dataset.n), p_destino: b.dataset.dest }, b.dataset.dest === "reentregar" ? "Voltou para Montar carga." : "Anotado em Para acertar no K2.")));
+  tela.querySelectorAll("[data-dest]").forEach(b => b.addEventListener("click", () => faz(b, "volta_decidir", { p_entrega: Number(b.dataset.n), p_destino: b.dataset.dest }, b.dataset.dest === "reentregar" ? "Voltou para Montar carga." : "Anotado em Notas para acertar.")));
   tela.querySelectorAll("[data-desf]").forEach(b => b.addEventListener("click", () => faz(b, "volta_desfazer", { p_entrega: Number(b.dataset.desf) })));
   tela.querySelectorAll("[data-ac]").forEach(b => b.addEventListener("click", () => faz(b, "volta_acertar", { p_entrega: Number(b.dataset.ac) })));
   tela.querySelectorAll("[data-fecha]").forEach(b => b.addEventListener("click", () => faz(b, "carga_fechar", { p_carga: Number(b.dataset.fecha) }, "Viagem fechada.")));
@@ -1388,7 +1398,7 @@ function seloSitu(e, situ) {
   return `${t ? `<div><span class="selo ${t[0]}">${t[1]}</span></div>` : ""}${p.obs ? `<div class="pequeno ${p.alerta ? "alerta" : ""}">${esc(p.obs)}</div>` : ""}`;
 }
 const tipoVeiculo = v => (v.descricao || "veículo").split("(")[0].replace(new RegExp("\\b" + inic(v.placa) + "\\b"), "").trim() || "veículo";
-// Menor primeiro. Sem capacidade cadastrada não dá para sugerir. Caixas de pão: limites aproximados, a confirmar.
+// Menor primeiro. Sem capacidade cadastrada não dá para sugerir. Caixas de pão: limites aproximados.
 function sugerirVeiculos(veics, cargasDia, peso, cx) {
   const fora = [], livres = [];
   for (const v of (veics || []).filter(v => v.ativo)) { const em = cargasDia.find(c => c.placa === v.placa);
@@ -1410,7 +1420,7 @@ async function telaMontar() {
   const { data: veics } = await sb.from("veiculos").select("placa,descricao,capacidade_kg,ativo,em_manutencao");
   const capDe = placa => Number(veics?.find(v => v.placa === placa)?.capacidade_kg) || null;
   const pesoCarga = c => (c.entregas || []).reduce((t, e) => t + Number(e.peso_calc_kg || 0), 0);
-  const todas = data || [];
+  const todas = data || [], smFila = todas.filter(e => e.empresa_id === 2);
   // Caixas da Santa Massa (empresa 2): ocupam o baú antes de pesar, então limitam van e Bongo
   const idsSm = [...todas, ...(abertas || []).flatMap(c => c.entregas || [])].filter(e => e.empresa_id === 2).map(e => e.id), caixasSm = new Map();
   for (let j = 0; j < idsSm.length; j += 200) { const { data: its } = await sb.from("entrega_itens").select("entrega_id,unidade,quantidade").in("entrega_id", idsSm.slice(j, j + 200)).limit(5000);
@@ -1437,6 +1447,7 @@ async function telaMontar() {
       : k > REF_BONGO_ALERTA ? `<b>${esc(inic(pl))}</b> (${esc(pl)}): ${kg(k)} nas notas, perto do limite de um Bongo (${kg(REF_BONGO_ALERTA)} a ${kg(REF_BONGO)}, estimativa).` : ""; }).filter(Boolean);
   tela.innerHTML = `<h1>Montar carga</h1><p class="sub">${plural(todas.length, "pedido ou nota", "pedidos e notas")} aguardando carga${todas.some(e => !temNota(e)) ? ` (${todas.filter(e => !temNota(e)).length} ainda sem nota)` : ""}. Filtre, marque o que vai no caminhão e crie a carga. O app sugere o veículo pelo peso, e a placa escolhida aparece em Pode faturar.</p>
     ${FILA_PED.erro ? `<p class="alerta">Não consegui atualizar os pedidos do Velis agora. A lista pode estar incompleta. <button class="link" id="m-tenta">tentar de novo</button></p>` : FILA_PED.info?.lido_em ? `<p class="pequeno">Velis lido às ${horaBR(FILA_PED.info.lido_em)}.</p>` : ""}
+    ${minhasEmpresas.includes(2) ? `<p class="pequeno">Santa Massa: ${smFila.length ? `${plural(smFila.length, "nota", "notas")} aguardando carga, a última emitida em ${dataBR(smFila.map(diaDoc).sort().pop())}` : "nenhuma nota aguardando carga"}. <button class="link" id="m-sm">incluir o ZIP de notas do portal</button></p>` : ""}
     <p id="m-novos" hidden><button class="bt sec mini" id="m-ver">Chegaram mudanças do Velis: atualizar a lista</button></p>
     ${alertasPlaca.map(a => `<p class="alerta">Peso por placa da nota: ${a}</p>`).join("")}
     ${equis.length ? htmlEquilibrio({ sug: sugs }, nomeC) : ""}
@@ -1486,6 +1497,7 @@ async function telaMontar() {
     const m = todas.filter(e => st.marcadas.has(e.id)); $("#m-res").textContent = `${plural(m.length, "pedido ou nota", "pedidos e notas")} · ${new Set(m.map(e => e.cliente_id)).size} clientes · ${kg(soma(m, "peso_calc_kg"))}${m.some(e => e.itens_sem_peso) ? ` (${m.filter(e => e.itens_sem_peso).length} nota(s) com item sem peso)` : ""} · ${brl(soma(m, "valor"))}`; }));
   const tudo = $("#m-tudo"); tudo.indeterminate = vis.some(e => st.marcadas.has(e.id)) && !tudo.checked;
   tudo.addEventListener("change", () => { vis.forEach(e => tudo.checked ? st.marcadas.add(e.id) : st.marcadas.delete(e.id)); desenhar(); });
+  $("#m-sm")?.addEventListener("click", () => { aba = "importar"; montarAbas(); desenhar(); });
   $("#m-todas").addEventListener("click", () => { vis.forEach(e => st.marcadas.add(e.id)); desenhar(); });
   $("#m-nenhuma").addEventListener("click", () => { st.marcadas.clear(); desenhar(); });
   $("#m-retira").addEventListener("click", async ev => {
@@ -2277,7 +2289,8 @@ async function telaCargasTeste() {
       return `<div class="cartao"><h2 style="margin-top:0">${nomeCarga(c)}${c.semRegiao ? ' <span class="selo semplaca">cidade sem região</span>' : ""}</h2>
       <p><b>${num(c.kg, 0)} kg</b>${kv ? ` · peso variável ${num(kv, 0)} kg (±${num(kv * MARGEM_VAR, 0)} kg)` : ""}${cxSM(c.cl) ? ` · Santa Massa ${num(kgSM(c.cl), 0)} kg (${num(cxSM(c.cl), 0)} cx)` : ""} · ${c.cl.length} cliente(s), ${c.cl.reduce((t, x) => t + x.peds.length, 0)} pedido(s)${sem ? ` · <span class="selo semplaca">${sem} item(ns) sem peso</span>` : ""}</p>
       ${(() => { const cx = cxSM(c.cl), cv = cabeEm(c.kg, cx), lim = cv.length ? limiteCaixasSm(cv[0]) : null, soPeso = cabeEm(c.kg)[0], limP = limiteCaixasSm(soPeso);
-        const avisoCx = !cx ? "" : limP != null && cx > limP ? `<p class="alerta">${num(cx, 0)} caixas de pão: pelo peso caberia em ${limP === 100 ? "uma van" : "um Bongo"}, mas passa das cerca de ${limP} caixas (número a confirmar)${cv.length && lim == null ? ". No caminhão maior, confira o espaço" : ""}.</p>` : lim != null && cx > lim * 0.9 ? `<p class="alerta pequeno">${num(cx, 0)} caixas de pão: perto das cerca de ${lim} que cabem (número a confirmar).</p>` : ""; const nomeV = v => { const d = v.descricao || ""; return /conferir/i.test(d) ? (/^van/i.test(d) ? "uma van" : /^bongo/i.test(d) ? "um Bongo" : "um veículo") : inic(v.placa) + " (" + v.placa + ")"; };
+        const nomeV = v => { const d = v.descricao || ""; return /conferir/i.test(d) ? (/^van/i.test(d) ? "uma van" : /^bongo/i.test(d) ? "um Bongo" : "um veículo") : inic(v.placa) + " (" + v.placa + ")"; };
+        const avisoCx = !cx ? "" : limP != null && cx > limP ? `<p class="alerta">${num(cx, 0)} caixas de pão: pelo peso caberia em ${esc(nomeV(soPeso))}, mas passa das cerca de ${limP} caixas (estimativa).</p>` : lim != null && cx > lim * 0.9 ? `<p class="alerta pequeno">${num(cx, 0)} caixas de pão: perto das cerca de ${lim} que cabem (estimativa).</p>` : "";
         return cv.length ? `<p class="pequeno">Menor veículo cadastrado que comporta: <b>${[...new Set(cv.map(nomeV))].map(esc).join(" ou ")}</b> (${num(Number(cv[0].capacidade_kg))} kg)${c.kg > Number(cv[0].capacidade_kg) * 0.9 ? " — perto do limite" : ""}.</p>${avisoCx}` : `<p class="alerta">Nenhum veículo cadastrado comporta ${num(c.kg, 0)} kg.</p>${avisoCx}`; })()}
       ${barraOcupacao(c.kg, ref)}<p class="pequeno sem-impr">Barra contra a referência de ${num(ref)} kg (um Bongo).${st.sm ? "" : " + Santa Massa, se for no mesmo caminhão."}</p>
       ${c.kg > ref ? `<p class="alerta">Passa de ${num(ref)} kg: mais de um Bongo.</p>` : c.kg > REF_BONGO_ALERTA && ref === REF_BONGO ? `<p class="alerta pequeno">Perto do limite de um Bongo (${num(REF_BONGO_ALERTA)} a ${num(REF_BONGO)} kg).</p>` : ""}
@@ -2504,16 +2517,17 @@ function rotasSm() {
 // Peso bruto da caixa (o que pesa no caminhão), conferido nos XMLs de 23 e 28/12/2026. O portal só dá a quantidade; o "kg" guardado é o líquido.
 const BRUTO_SM = { T4: 5, P4: 5, T2: 2.866, PP: 2.866, B3: 3.5, DB: 3.94, PU: 0.85, PT: 0.85, PD: 0.85, PL: 0.85, FT: 4.34, FP: 4.34 };
 function brutoSm(i) { return BRUTO_SM[i.codigo] ? Number(i.cx || 0) * BRUTO_SM[i.codigo] : i.kg == null ? null : Number(i.kg); }
-// Caixas de pão por veículo, junto com a carga da Avícola (Marcelo, 29/12/2026: "em torno de", a confirmar). Caminhão grande: sem limite informado.
-function limiteCaixasSm(v) { const d = v?.descricao || ""; return /^van/i.test(d) ? 100 : /^bongo/i.test(d) ? 220 : null; }
+// Caixas de pão por veículo, junto com a carga da Avícola. Van 100 e Bongo 220: Marcelo, 29/12/2026, "em torno de".
+// Caminhões maiores (Marcelo, 02/01/2027: "proporcionalmente com as capacidades"): a mesma proporção do Bongo, 220 caixas para 1.790 kg, até a dezena de baixo.
+function limiteCaixasSm(v) { const d = v?.descricao || "", cap = Number(v?.capacidade_kg); return /^van/i.test(d) ? 100 : /^bongo/i.test(d) ? 220 : cap ? Math.floor(cap * 220 / 1790 / 10) * 10 : null; }
 function smLido(em) {
-  if (!em) return "Santa Massa ainda não lida";
-  const d = new Date(em), txt = `Portal da Santa Massa lido em ${horaBR(em)}`;
-  return d.toDateString() === new Date().toDateString() ? txt : `<b class="erro">${txt}. Pedidos novos podem não estar aqui.</b>`;
+  if (!em) return "Nenhuma nota da Santa Massa ainda";
+  const d = new Date(em), txt = `Santa Massa atualizada em ${horaBR(em)}`;
+  return d.toDateString() === new Date().toDateString() ? txt : `<b class="erro">${txt}. Notas novas podem não estar aqui.</b>`;
 }
 function pintarTvSm(t, todas, vis, tp) {
-  const cx = todas.reduce((a, x) => a + x.cx, 0), cxN = todas.reduce((a, x) => a + x.cxNota, 0), em = PZ.sm.find(p => p.nota)?.emissao;
-  t.innerHTML = `<div class="tvcab"><h1>Santa Massa: caixas para separar</h1><div><b>${kgP(cx)}</b>caixas</div>${em ? `<div><b>${kgP(cxN)}</b>com nota de ${dataBR(em).slice(0, 5)}</div>` : ""}<div><b>${kgP(cx - cxN)}</b>a faturar</div><div><b>${todas.length}</b>${todas.length === 1 ? "rota" : "rotas"}</div></div>
+  const cx = todas.reduce((a, x) => a + x.cx, 0), cxN = todas.reduce((a, x) => a + x.cxNota, 0), dias = [...new Set(PZ.sm.filter(p => p.nota && p.emissao).map(p => p.emissao))], em = dias.length;
+  t.innerHTML = `<div class="tvcab"><h1>Santa Massa: caixas para separar</h1><div><b>${kgP(cx)}</b>caixas</div>${em ? `<div><b>${kgP(cxN)}</b>com nota${em === 1 ? " de " + dataBR(dias[0]).slice(0, 5) : ""}</div>` : ""}<div><b>${kgP(cx - cxN)}</b>a faturar</div><div><b>${todas.length}</b>${todas.length === 1 ? "rota" : "rotas"}</div></div>
   ${vis.map(x => `<div class="lin sm"><span class="n">${kgP(x.cx)} cx</span><span class="cl">${esc(x.rota)}<small>${plural(x.cli.size, "cliente", "clientes")}${x.cxNota && x.cx > x.cxNota ? ` · ${kgP(x.cx - x.cxNota)} cx a faturar` : ""}</small></span><span class="its">${[...x.prod].sort((a, b) => b[1] - a[1]).map(([n, q]) => `<span class="it"><b>${kgP(q)} cx</b><span>${esc(n)}</span></span>`).join("")}</span></div>`).join("")}
   ${rodapeTv(smLido(PZ.smEm), tp)}`;
 }
