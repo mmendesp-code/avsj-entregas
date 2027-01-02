@@ -1446,8 +1446,9 @@ async function telaVolta() {
 // ---------- Montar carga (gestores) ----------
 // Em que pé está cada pedido aberto (pesagem e observação), pelas regras do Pode faturar
 // Corte da Avícola às 17h (Marcelo, 02/01/2027): quem calcula é o banco (corte_lista). Vem só para pedido que entrou depois do corte, ou em dia sem expediente.
+const corteVivo = c => c && (c.ok_em || c.sai_em > hoje()) ? c : null; // pedido antigo, que já podia ter saído, não leva aviso
 const diaCurto = d => dataBR(d).slice(0, 5), corteMot = c => c.parado ? "Entrou em dia sem expediente" : "Passou do corte das 17h", corteTxt = c => c.ok_em ? `${corteMot(c)}. Autorizado${c.ok_por ? " por " + esc(c.ok_por) : ""}, ${horaBR(c.ok_em)}` : `${corteMot(c)}: fatura em ${diaCurto(c.fatura_em)}, sai em ${diaCurto(c.sai_em)}`;
-async function situacaoPedidos() { try { const { data } = await sb.rpc("faturar_lista"); return new Map((data?.pedidos || []).map(p => [Number(p.id), { ...p, corte: data.corte?.[p.id] || null }])); } catch { return new Map(); } }
+async function situacaoPedidos() { try { const { data } = await sb.rpc("faturar_lista"); return new Map((data?.pedidos || []).map(p => [Number(p.id), { ...p, corte: corteVivo(data.corte?.[p.id]) }])); } catch { return new Map(); } }
 function seloSitu(e, situ) {
   if (!e.velis_pedido_id || temNota(e)) return "";
   const p = situ.get(Number(e.velis_pedido_id)); if (!p) return "";
@@ -2539,7 +2540,7 @@ async function buscarPz() {
   if (!PZ.rotas.length) { const { data } = await sb.from("rotas").select("*").eq("ativo", true).order("nome"); PZ.rotas = data || []; }
   if (alvo !== aba) return false; // trocou de aba enquanto carregava
   PZ.lidoEm = r.data.lido_em; PZ.erro = null; if (alvo !== "faturar") { PZ.sm = r.data.sm || []; PZ.smEm = r.data.sm_lido_em; }
-  PZ.ped = r.data.pedidos.map(p => ({ ...p, numero: p.numero || "V" + p.id, semK2: !p.numero, k2: r.data.k2?.[p.id] || null, corte: r.data.corte?.[p.id] || null, itens: p.itens || [], rota: PZ.rotas.find(o => naRota(o, p, PZ.rotas))?.nome || p.cidade || "Sem rota" }));
+  PZ.ped = r.data.pedidos.map(p => ({ ...p, numero: p.numero || "V" + p.id, semK2: !p.numero, k2: r.data.k2?.[p.id] || null, corte: corteVivo(r.data.corte?.[p.id]), itens: p.itens || [], rota: PZ.rotas.find(o => naRota(o, p, PZ.rotas))?.nome || p.cidade || "Sem rota" }));
   return true;
 }
 async function atualizarPz() { // atualização de fundo: não mexe na tela de quem está digitando
