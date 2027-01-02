@@ -1368,7 +1368,7 @@ function seloSitu(e, situ) {
   return `${t ? `<div><span class="selo ${t[0]}">${t[1]}</span></div>` : ""}${p.obs ? `<div class="pequeno ${p.alerta ? "alerta" : ""}">${esc(p.obs)}</div>` : ""}`;
 }
 const tipoVeiculo = v => (v.descricao || "veículo").split("(")[0].replace(new RegExp("\\b" + inic(v.placa) + "\\b"), "").trim() || "veículo";
-// Menor primeiro. Sem capacidade cadastrada não dá para sugerir. Caixas de pão: limites aproximados, a confirmar.
+// Menor primeiro. Sem capacidade cadastrada não dá para sugerir. Caixas de pão: limites aproximados.
 function sugerirVeiculos(veics, cargasDia, peso, cx) {
   const fora = [], livres = [];
   for (const v of (veics || []).filter(v => v.ativo)) { const em = cargasDia.find(c => c.placa === v.placa);
@@ -2256,7 +2256,8 @@ async function telaCargasTeste() {
       return `<div class="cartao"><h2 style="margin-top:0">${nomeCarga(c)}${c.semRegiao ? ' <span class="selo semplaca">cidade sem região</span>' : ""}</h2>
       <p><b>${num(c.kg, 0)} kg</b>${kv ? ` · peso variável ${num(kv, 0)} kg (±${num(kv * MARGEM_VAR, 0)} kg)` : ""}${cxSM(c.cl) ? ` · Santa Massa ${num(kgSM(c.cl), 0)} kg (${num(cxSM(c.cl), 0)} cx)` : ""} · ${c.cl.length} cliente(s), ${c.cl.reduce((t, x) => t + x.peds.length, 0)} pedido(s)${sem ? ` · <span class="selo semplaca">${sem} item(ns) sem peso</span>` : ""}</p>
       ${(() => { const cx = cxSM(c.cl), cv = cabeEm(c.kg, cx), lim = cv.length ? limiteCaixasSm(cv[0]) : null, soPeso = cabeEm(c.kg)[0], limP = limiteCaixasSm(soPeso);
-        const avisoCx = !cx ? "" : limP != null && cx > limP ? `<p class="alerta">${num(cx, 0)} caixas de pão: pelo peso caberia em ${limP === 100 ? "uma van" : "um Bongo"}, mas passa das cerca de ${limP} caixas (número a confirmar)${cv.length && lim == null ? ". No caminhão maior, confira o espaço" : ""}.</p>` : lim != null && cx > lim * 0.9 ? `<p class="alerta pequeno">${num(cx, 0)} caixas de pão: perto das cerca de ${lim} que cabem (número a confirmar).</p>` : ""; const nomeV = v => { const d = v.descricao || ""; return /conferir/i.test(d) ? (/^van/i.test(d) ? "uma van" : /^bongo/i.test(d) ? "um Bongo" : "um veículo") : inic(v.placa) + " (" + v.placa + ")"; };
+        const nomeV = v => { const d = v.descricao || ""; return /conferir/i.test(d) ? (/^van/i.test(d) ? "uma van" : /^bongo/i.test(d) ? "um Bongo" : "um veículo") : inic(v.placa) + " (" + v.placa + ")"; };
+        const avisoCx = !cx ? "" : limP != null && cx > limP ? `<p class="alerta">${num(cx, 0)} caixas de pão: pelo peso caberia em ${esc(nomeV(soPeso))}, mas passa das cerca de ${limP} caixas (estimativa).</p>` : lim != null && cx > lim * 0.9 ? `<p class="alerta pequeno">${num(cx, 0)} caixas de pão: perto das cerca de ${lim} que cabem (estimativa).</p>` : "";
         return cv.length ? `<p class="pequeno">Menor veículo cadastrado que comporta: <b>${[...new Set(cv.map(nomeV))].map(esc).join(" ou ")}</b> (${num(Number(cv[0].capacidade_kg))} kg)${c.kg > Number(cv[0].capacidade_kg) * 0.9 ? " — perto do limite" : ""}.</p>${avisoCx}` : `<p class="alerta">Nenhum veículo cadastrado comporta ${num(c.kg, 0)} kg.</p>${avisoCx}`; })()}
       ${barraOcupacao(c.kg, ref)}<p class="pequeno sem-impr">Barra contra a referência de ${num(ref)} kg (um Bongo).${st.sm ? "" : " + Santa Massa, se for no mesmo caminhão."}</p>
       ${c.kg > ref ? `<p class="alerta">Passa de ${num(ref)} kg: mais de um Bongo.</p>` : c.kg > REF_BONGO_ALERTA && ref === REF_BONGO ? `<p class="alerta pequeno">Perto do limite de um Bongo (${num(REF_BONGO_ALERTA)} a ${num(REF_BONGO)} kg).</p>` : ""}
@@ -2483,8 +2484,9 @@ function rotasSm() {
 // Peso bruto da caixa (o que pesa no caminhão), conferido nos XMLs de 23 e 28/12/2026. O portal só dá a quantidade; o "kg" guardado é o líquido.
 const BRUTO_SM = { T4: 5, P4: 5, T2: 2.866, PP: 2.866, B3: 3.5, DB: 3.94, PU: 0.85, PT: 0.85, PD: 0.85, PL: 0.85, FT: 4.34, FP: 4.34 };
 function brutoSm(i) { return BRUTO_SM[i.codigo] ? Number(i.cx || 0) * BRUTO_SM[i.codigo] : i.kg == null ? null : Number(i.kg); }
-// Caixas de pão por veículo, junto com a carga da Avícola (Marcelo, 29/12/2026: "em torno de", a confirmar). Caminhão grande: sem limite informado.
-function limiteCaixasSm(v) { const d = v?.descricao || ""; return /^van/i.test(d) ? 100 : /^bongo/i.test(d) ? 220 : null; }
+// Caixas de pão por veículo, junto com a carga da Avícola. Van 100 e Bongo 220: Marcelo, 29/12/2026, "em torno de".
+// Caminhões maiores (Marcelo, 02/01/2027: "proporcionalmente com as capacidades"): a mesma proporção do Bongo, 220 caixas para 1.790 kg, até a dezena de baixo.
+function limiteCaixasSm(v) { const d = v?.descricao || "", cap = Number(v?.capacidade_kg); return /^van/i.test(d) ? 100 : /^bongo/i.test(d) ? 220 : cap ? Math.floor(cap * 220 / 1790 / 10) * 10 : null; }
 function smLido(em) {
   if (!em) return "Santa Massa ainda não lida";
   const d = new Date(em), txt = `Portal da Santa Massa lido em ${horaBR(em)}`;

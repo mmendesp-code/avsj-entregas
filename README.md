@@ -17,7 +17,7 @@ Nada é gravado no Velis.
 
 ## Veículo sugerido em Montar carga
 
-Ao marcar os pedidos, o app mostra o menor veículo ativo que comporta o peso pela `capacidade_kg`, fora os que estão na oficina ou em outra carga não fechada do mesmo dia. Com Santa Massa, respeita também cerca de 100 caixas na van e 220 no Bongo (`limiteCaixasSm`, números a confirmar). Só sugere: quem monta escolhe, ou deixa para o Romaneio. Não existe medida de volume para os outros produtos.
+Ao marcar os pedidos, o app mostra o menor veículo ativo que comporta o peso pela `capacidade_kg`, fora os que estão na oficina ou em outra carga não fechada do mesmo dia. Com Santa Massa, respeita também cerca de 100 caixas na van, 220 no Bongo e, nos caminhões maiores, a proporção do Bongo pela capacidade em kg (`limiteCaixasSm`, estimativa). Só sugere: quem monta escolhe, ou deixa para o Romaneio. Não existe medida de volume para os outros produtos.
 
 ## Pode faturar em dois passos
 
