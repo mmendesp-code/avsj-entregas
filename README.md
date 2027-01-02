@@ -28,6 +28,10 @@ Ninguém digita número de nota no app. O pedido conta como faturado quando o Ve
 
 Precisa de `supabase/migrations/20270101_liberado_k2.sql` nos dois bancos (operação e treino) antes de publicar o `app.js`. A migração só acrescenta: o app anterior continua funcionando com ela.
 
+## Nota cancelada no K2 (só no treino)
+
+Liga com `notaCancelada: true` em `CONFIG`, depois de `supabase/migrations/20270102_nota_cancelada_k2.sql`. O cancelamento feito no K2 não chega ao Velis, que segue mostrando o pedido como faturado. Gestor ou logística toca em "nota cancelada no K2" (Romaneio ou Pode faturar) e a saída trava até alguém marcar "já tem nota nova" (também em Montar carga). Só vale para nota da Avícola e antes de o caminhão sair. Nada é gravado no K2 nem no Velis. Se o pedido for cancelado no Velis, o app já avisa sozinho, sem o botão.
+
 ## Etapas da carga (só no treino)
 
 Ligam com `etapas: true` em `CONFIG`, junto com `supabase/migrations/20261231_carga_saida_volta.sql`. As duas coisas precisam entrar juntas: com a migração aplicada, a saída só é registrada pela função `carga_sair`, e o app sem a chave recebe erro.
