@@ -1477,6 +1477,7 @@ async function telaMontar() {
     const m = todas.filter(e => st.marcadas.has(e.id)); $("#m-res").textContent = `${plural(m.length, "pedido ou nota", "pedidos e notas")} · ${new Set(m.map(e => e.cliente_id)).size} clientes · ${kg(soma(m, "peso_calc_kg"))}${m.some(e => e.itens_sem_peso) ? ` (${m.filter(e => e.itens_sem_peso).length} nota(s) com item sem peso)` : ""} · ${brl(soma(m, "valor"))}`; }));
   const tudo = $("#m-tudo"); tudo.indeterminate = vis.some(e => st.marcadas.has(e.id)) && !tudo.checked;
   tudo.addEventListener("change", () => { vis.forEach(e => tudo.checked ? st.marcadas.add(e.id) : st.marcadas.delete(e.id)); desenhar(); });
+  $("#m-sm")?.addEventListener("click", () => { aba = "importar"; montarAbas(); desenhar(); });
   $("#m-todas").addEventListener("click", () => { vis.forEach(e => st.marcadas.add(e.id)); desenhar(); });
   $("#m-nenhuma").addEventListener("click", () => { st.marcadas.clear(); desenhar(); });
   $("#m-retira").addEventListener("click", async ev => {
@@ -1497,7 +1498,7 @@ async function telaMontar() {
       const { error: er } = await sb.from("entregas").update({ status: "pendente", marcado_em: null, observacao: null, marcado_por: null }).eq("id", Number(b.dataset.volta)).eq("status", "retirado");
       if (er) { toast("Erro: " + er.message); return; } toast("Nota de volta na fila de carga."); telaMontar(); }));
   });
-  lerVelisParaFila(); $("#m-tenta")?.addEventListener("click", desenhar); $("#m-sm")?.addEventListener("click", () => { aba = "importar"; montarAbas(); desenhar(); }); $("#m-ver")?.addEventListener("click", desenhar);
+  lerVelisParaFila(); $("#m-tenta")?.addEventListener("click", desenhar); $("#m-ver")?.addEventListener("click", desenhar);
   tela.querySelectorAll("[data-visto]").forEach(b => b.addEventListener("click", async () => { const { error } = await sb.from("entregas").update({ aviso: null }).eq("id", Number(b.dataset.visto)); toast(error ? "Erro: " + error.message : "Aviso conferido."); if (!error) desenhar(); }));
   tela.querySelectorAll("[data-saida]").forEach(b => b.addEventListener("click", async () => {
     const { error } = await sb.from("entregas").update({ saida_prevista: null, veiculo_previsto: null }).eq("id", Number(b.dataset.saida)); toast(error ? "Erro: " + error.message : "Data de saída tirada."); if (!error) desenhar(); }));
