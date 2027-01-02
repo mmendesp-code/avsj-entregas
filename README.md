@@ -4,7 +4,7 @@ App web para as entregas da Avícola São José e da Santa Massa.
 
 - **Motorista:** vê a rota do dia e marca cada parada como Entregue, Não entregue (motivo e foto) ou Parcial. Com `fotoRecusa: true` em `CONFIG` (hoje só no treino), toda não entrega e toda recusa exigem foto, ou o porquê de não ter dado para tirar (`supabase/migrations/20261231_vendedor_recusa_foto.sql`). Com `semFotoRevisao: true` (hoje só no treino), o Painel do gerente lista as registradas sem foto, por pessoa, para revisar (`20261231_sem_foto_revisao.sql`). Funciona sem sinal: a marcação fica guardada no celular e é enviada depois.
 - **Vendedor:** acompanha, no celular ou no monitor, as entregas dos próprios clientes e a rota inteira do motorista (das paradas dos outros, só cliente, cidade, ordem e situação). Os únicos registros dele são a retirada da mercadoria com o motorista, a entrega ao cliente e a recusa (motivo, foto e com quem ficou a mercadoria), feitos pelas funções `vendedor_*` do banco (`supabase/migrations/20261231_vendedor_retirada.sql` e `20261231_vendedor_recusa.sql`). Também funciona sem sinal e recebe o aviso de não entrega. Liga com `retirada: true` em `CONFIG` (hoje só no treino), depois de aplicada a migração.
-- **Gestores e logística:** painel por viagem, empresa, UF e cidade; carga montada pelos pedidos do Velis e pelas notas da Santa Massa, com a importação de XML de NF-e como reserva; cadastro de pessoas.
+- **Gestores e logística:** painel por viagem, empresa, UF e cidade; carga montada pelos pedidos do Velis e pelas notas da Santa Massa, que entram em Importar notas pelo ZIP do portal; cadastro de pessoas.
 - **Custos (só gestor):** km, consumo e gasto por veículo, lidos das notas de entrada do posto e das autopeças (ZIP ou XML), e o pedágio, lido da fatura do Sem Parar (PDF). Tabelas em `supabase/migrations/`.
 
 Os dados ficam no Supabase (projeto `avsj-operacao`, São Paulo), protegidos por regras de acesso por papel e empresa. A chave em `config.js` é a chave pública do Supabase, feita para ficar no navegador.
@@ -14,6 +14,10 @@ Nada é gravado no Velis.
 `supabase.js` é a biblioteca @supabase/supabase-js 2.49.4 (licença MIT, ver `supabase-LICENSE.txt`).
 
 `pdfjs/` é a biblioteca pdfjs-dist 6.5.438, versão legacy (licença Apache 2.0, ver `pdfjs/LICENSE.txt`), baixada só quando o gestor envia um PDF.
+
+## Santa Massa e Avícola no mesmo fluxo
+
+As duas empresas dividem carga, conferência, saída, entrega e volta; cada nota mostra a sigla (AVSJ ou SM). O pedido da Avícola entra pelo Velis; a nota da Santa Massa, pelo ZIP de notas do portal (com XMLs, DANFEs e boletos), em **Importar notas**. O app lê só os XMLs, pula nota repetida e avisa quando a nota é antiga ou de cidade fora da área. As caixas não passam na balança: vão para a TV do pátio e para a conferência da carga, com o peso bruto da caixa (`produtos_peso`, empresa 2). Precisa de `supabase/migrations/20270102_santa_massa_unificada.sql` nos dois bancos antes de publicar o `app.js`.
 
 ## Veículo sugerido em Montar carga
 
@@ -34,7 +38,7 @@ Ligam com `etapas: true` em `CONFIG`, junto com `supabase/migrations/20261231_ca
 
 - **Conferir carga** (conferente; na falta dele, o motorista da carga; gestor e logística também podem): pelo total de cada produto na carga, porque a separação é por produto. Se o total mudar, a conferência daquele produto deixa de valer. Toda diferença fica em `carga_eventos` (`divergencia`), mesmo se corrigida. É às cegas: conferente e motorista contam sem ver a quantidade do pedido e só ficam sabendo se bateu (`privado.conferencia_cega()`; papel em `supabase/migrations/20261231_conferente.sql`).
 - **Trava na saída:** pedido sem nota, Pix em aberto, falta, sobra, produto fora do pedido ou conferência incompleta. Só gestor e logística liberam, com motivo registrado; pendência nova trava de novo. Saída tocada sem internet é aceita e, se havia pendência, ela aparece no Romaneio.
-- **Volta:** o motorista registra a chegada, o pátio confere o que voltou e a gestão decide: entregar de novo (cria nova tentativa em Montar carga, ligada à primeira por `reentrega_de`), devolver ou cancelar (vão para a lista "Para acertar no K2"; o app não mexe no K2). A viagem só fecha quando toda nota tem destino.
+- **Volta:** o motorista registra a chegada, o pátio confere o que voltou e a gestão decide: entregar de novo (cria nova tentativa em Montar carga, ligada à primeira por `reentrega_de`), devolver ou cancelar (vão para a lista "Notas para acertar"; o app não mexe no K2 nem no portal da Santa Massa). A viagem só fecha quando toda nota tem destino.
 - **Entrega parcial:** motivo e itens são obrigatórios. Depois de conferida na volta, a sobra retorna sozinha para Montar carga, menos em recusa, avaria ou temperatura, que esperam a gestão. O vendedor que retirou a mercadoria também registra o parcial (`supabase/migrations/20261231_parcial.sql`).
 
 ## Mapa dos entregadores (só no treino)
